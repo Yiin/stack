@@ -459,6 +459,7 @@ workflow. Keep what already works. Skip what we do not need.</pre>
         <li>A lane can run on a spare build box, inside a locked container that sees only the files its brief names.</li>
         <li>A watchdog checks every minute and wakes the head chef only for something new: a stuck lane, a deploy, low memory, or runaway context.</li>
         <li>One status command prints every active and recent lane in under 25 lines, flagging silent lanes as stalled.</li>
+        <li>Each lane gets a copy-on-write worktree via <code>git twig</code> so parallel checkouts share unchanged files on disk (falls back to stock <code>git worktree</code> where reflinks are unavailable).</li>
         <li>Every night a cleanup removes finished worktrees, saves abandoned ones as patches, and deletes unused screenshots.</li>
         <li>Chat stays quiet: state updates and open calls go to the project map, and each turn ends with one or two sentences saying what now works in product words.</li>
       </ul>
@@ -752,6 +753,7 @@ curl -fsSL https://raw.githubusercontent.com/Yiin/simmer/main/scripts/install.sh
   <div class="needs">
     <a class="need" href="https://github.com/gastownhall/beads"><i style="background:var(--plan);color:var(--plan-ink)"><svg class="icon"><use href="#i-ticket"/></svg></i><span><span class="req">my pick</span><b>bd (beads)</b><small>Issue tracker. The skills call it. Your agent can swap in yours.</small></span></a>
     <a class="need" href="https://github.com/Yiin/simmer"><i style="background:var(--cook);color:var(--cook-ink)"><svg class="icon"><use href="#i-pot"/></svg></i><span><span class="req">my pick</span><b>simmer + bun</b><small>Runs headless /orchestrate lanes on Claude Code, Codex, agy, omp, Gemini CLI, Kimi, OpenCode or Crush.</small></span></a>
+    <a class="need" href="https://twig.leostera.dev"><i style="background:var(--map);color:var(--map-ink)"><svg class="icon"><use href="#i-branch"/></svg></i><span><span class="req">optional</span><b>git-twig</b><small>Copy-on-write Git worktrees for /orchestrate lanes. Falls back to stock git worktree without it.</small></span></a>
     <a class="need" href="https://github.com/Yiin/pstack"><i style="background:var(--orch);color:var(--orch-ink)"><svg class="icon"><use href="#i-palette"/></svg></i><span><span class="req">optional</span><b>unslop</b><small>Writing rules for the map's words</small></span></a>
   </div>
   <div class="caption"><a href="files/">browse every file</a> · <a href="files/README.md">plain-text install notes</a></div>

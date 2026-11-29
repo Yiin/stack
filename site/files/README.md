@@ -63,6 +63,7 @@ The project-map subagent and its hook are Claude Code only.
   Claude Code, Codex, omp, Gemini CLI, Kimi, OpenCode, Crush or `agy`
   (`--harness claude|codex|omp|gemini|kimi|opencode|crush|agy`), each on your own
   login or API key for that CLI.
+- `git-twig` for copy-on-write Git worktrees in `/orchestrate` lanes: https://twig.leostera.dev (uses native reflinks on APFS, Btrfs, XFS, and ReFS; `bin/worktree` falls back to stock `git worktree` without it).
 - `jq` and `git` for the project-map hook. `python3` and `ffmpeg` (with AV1: libaom and SVT-AV1) for its tools.
 - The claude.ai artifacts connector in Claude Code, so project-map can publish the map as a private page with clickable calls. Without it the map stays a local file.
 - Optional: the `unslop` skill (https://github.com/Yiin/pstack) for the map's wording.

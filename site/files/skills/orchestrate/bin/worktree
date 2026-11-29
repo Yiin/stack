@@ -27,8 +27,23 @@
 #
 # Root: $ORCHESTRATE_WT_ROOT, default ~/.local/share/agent-worktrees. Salvage: $ORCHESTRATE_SALVAGE, default
 # ~/.local/state/orchestrate/salvage. Deleting a worktree folder by hand leaves git metadata behind; use
-# `clean` or `salvage`, or `git -C <repo> worktree prune` afterwards.
+# `clean` or `salvage`, or `git -C <repo> twig prune` (or `worktree prune`) afterwards.
+#
+# Uses git-twig (https://twig.leostera.dev) when installed (`git twig new`, `remove`, `list`) for verified
+# copy-on-write worktrees on Btrfs, XFS (reflink=1), APFS, and ReFS, and falls back to stock `git worktree`
+# on other filesystems or when git-twig is absent. Set TWIG_TRACE=1 to print Twig backend selection to stderr,
+# or ORCHESTRATE_NO_TWIG=1 to force stock `git worktree`.
 set -euo pipefail
+
+# Put ~/.local/bin on PATH so non-login SSH shells and systemd timers find git-twig without shadowing overrides.
+case ":$PATH:" in
+  *":$HOME/.local/bin:"*) ;;
+  *) PATH="$PATH:$HOME/.local/bin" ;;
+esac
+
+have_twig() {
+  [ -z "${ORCHESTRATE_NO_TWIG:-}" ] && command -v git-twig >/dev/null 2>&1
+}
 
 # The real path, so find walks a symlinked root and in_use compares it with real process working directories.
 root="$(readlink -m "${ORCHESTRATE_WT_ROOT:-$HOME/.local/share/agent-worktrees}")"
@@ -107,11 +122,16 @@ keep_reason() { # prints why a worktree must stay; prints nothing when removing 
   if in_use "$dir"; then echo "a process still works in it"; fi
 }
 
-remove_worktree() { # removes a worktree and its landed branch; git itself refuses dirty or locked worktrees
-  local dir="$1" branch main_checkout
+remove_worktree() { # removes a worktree and its landed branch; git/twig itself refuses dirty or locked worktrees
+  local dir="$1" branch main_checkout rm_cmd
   branch="$(git -C "$dir" branch --show-current)"
   main_checkout="$(dirname "$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir)")"
-  if ! git -C "$main_checkout" worktree remove "${dir:?}" 2>/dev/null; then
+  if have_twig; then
+    rm_cmd=(git -C "$main_checkout" twig remove "${dir:?}")
+  else
+    rm_cmd=(git -C "$main_checkout" worktree remove "${dir:?}")
+  fi
+  if ! "${rm_cmd[@]}" 2>/dev/null; then
     echo "kept    $dir (git refused to remove it)"
     return
   fi
@@ -135,7 +155,19 @@ case "$cmd" in
     base="${4:-origin/$(trunk_of "$repo")}"
     dir="$root/$(basename "$repo")/$lane"
     mkdir -p "$(dirname "$dir")"
-    git -C "$repo" worktree add --quiet -b "wt/$lane" "$dir" "$base"
+    if have_twig; then
+      # Omit --quiet: extra creation flags make git-twig delegate to stock git instead of native CoW.
+      if [ -n "${TWIG_TRACE:-}" ]; then
+        git -C "$repo" twig new -b "wt/$lane" "$dir" "$base" >/dev/null
+      else
+        if ! out="$(git -C "$repo" twig new -b "wt/$lane" "$dir" "$base" 2>&1)"; then
+          [ -n "$out" ] && printf '%s\n' "$out" >&2
+          exit 1
+        fi
+      fi
+    else
+      git -C "$repo" worktree add --quiet -b "wt/$lane" "$dir" "$base"
+    fi
     echo "$dir"
     ;;
   list)
@@ -222,7 +254,11 @@ case "$cmd" in
     if [ -s "$out/untracked.list0" ]; then
       tar -C "$dir" --null -T "$out/untracked.list0" -czf "$out/untracked.tgz"
     fi
-    git -C "$main_checkout" worktree remove --force "${dir:?}"
+    if have_twig; then
+      git -C "$main_checkout" twig remove --force "${dir:?}"
+    else
+      git -C "$main_checkout" worktree remove --force "${dir:?}"
+    fi
     echo "$out"
     ;;
   salvage-idle)
@@ -245,9 +281,10 @@ case "$cmd" in
     done
     ;;
   strays)
+    if have_twig; then list_cmd=(twig list --porcelain); else list_cmd=(worktree list --porcelain); fi
     for common in "$HOME"/Projects/*/.git; do
       [ -d "$common" ] || continue
-      git -C "${common%/.git}" worktree list --porcelain 2>/dev/null | awk '/^worktree /{print $2}' | tail -n +2 \
+      git -C "${common%/.git}" "${list_cmd[@]}" 2>/dev/null | awk '/^worktree /{print $2}' | tail -n +2 \
         | while read -r dir; do
             case "$dir/" in "$root"/*) ;; *) echo "stray   $dir (repo ${common%/.git})" ;; esac
           done

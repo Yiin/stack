@@ -22,7 +22,7 @@ Every lane follows these rules plus its brief.
 - **Beads and handoff:** Claim beads, close with the commit SHA, file one bead per real follow-up. Commit early and keep the lane log current for relays and fix agents. Follow any `SIMMER RELAY:` message immediately.
 
 ## Where you work
-- Repo: <path>, trunk <name>. Worktree: `~/.local/share/agent-worktrees/<repo>/<lane>`, branch `wt/<lane>` (create via `bin/worktree new <repo> <lane>` if missing).
+- Repo: <path>, trunk <name>. Worktree: `~/.local/share/agent-worktrees/<repo>/<lane>`, branch `wt/<lane>` (create via `bin/worktree new <repo> <lane>` if missing; uses `git twig` copy-on-write worktrees when installed). For any extra/throwaway worktree created by hand, prefer `git -C <repo> twig new --detach <dir> <ref>` (without `--quiet`) and remove with `git twig remove`.
 - Repo `AGENTS.md` / `CLAUDE.md` apply in full. Protected paths: <list>.
 
 ## Gates

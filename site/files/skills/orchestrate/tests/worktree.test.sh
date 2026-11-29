@@ -146,5 +146,35 @@ d="$(new lane-dirty)"; land "$d" m.txt; echo wip > "$d/m.txt"; run_lane L4 "$d" 
 check "lane exit 0 with uncommitted work: worktree kept" yes "$([ -d "$d" ] && echo yes || echo no)"
 check "lane exit 0 with uncommitted work: work intact" wip "$(cat "$d/m.txt")"
 
+# git-twig integration: uses git-twig without --quiet, prints only the path on stdout, and falls back when disabled.
+mkdir -p "$work/twig-bin"
+cat > "$work/twig-bin/git-twig" <<'TWIG'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${TWIG_LOG:?}"
+case "$1" in
+  new) shift; git worktree add "$@" ;;
+  remove) shift; git worktree remove "$@" ;;
+  list) shift; git worktree list "$@" ;;
+  *) exit 2 ;;
+esac
+TWIG
+chmod +x "$work/twig-bin/git-twig"
+twig_log="$work/twig.log"
+: > "$twig_log"
+out_path="$(PATH="$work/twig-bin:$PATH" TWIG_LOG="$twig_log" wt new "$work/repo" twig-check)"
+check "twig new prints only worktree path on stdout" "$work/real-root/repo/twig-check" "$out_path"
+check "twig new invokes git-twig new without --quiet" yes "$(grep -qx "new -b wt/twig-check $out_path origin/main" "$twig_log" && echo yes || echo no)"
+PATH="$work/twig-bin:$PATH" TWIG_LOG="$twig_log" wt retire "$out_path" >/dev/null
+check "twig retire invokes git-twig remove" yes "$(grep -qx "remove $out_path" "$twig_log" && echo yes || echo no)"
+out_salv="$(PATH="$work/twig-bin:$PATH" TWIG_LOG="$twig_log" wt new "$work/repo" twig-salv)"
+echo dirty > "$out_salv/dirty.txt"
+PATH="$work/twig-bin:$PATH" TWIG_LOG="$twig_log" wt salvage "$out_salv" >/dev/null
+check "twig salvage invokes git-twig remove --force" yes "$(grep -qx "remove --force $out_salv" "$twig_log" && echo yes || echo no)"
+: > "$twig_log"
+out_notwig="$(PATH="$work/twig-bin:$PATH" TWIG_LOG="$twig_log" ORCHESTRATE_NO_TWIG=1 wt new "$work/repo" no-twig)"
+check "ORCHESTRATE_NO_TWIG=1 bypasses git-twig" 0 "$(wc -l < "$twig_log" | tr -d ' ')"
+check "ORCHESTRATE_NO_TWIG=1 still creates worktree" yes "$([ -f "$out_notwig/.git" ] && echo yes || echo no)"
+ORCHESTRATE_NO_TWIG=1 wt retire "$out_notwig" >/dev/null
+
 echo
 if [ "$failures" -eq 0 ]; then echo "all passed"; else echo "$failures failed"; exit 1; fi
