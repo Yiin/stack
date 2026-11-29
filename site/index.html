@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent Kitchen</title>
-<meta name="description" content="How I run coding agents, shown as a kitchen: one rules file, four skills and one subagent. Shared for ideas: take what helps and make it yours.">
+<meta name="description" content="How I run coding agents: one orchestrator per project, three lane skills, one live project map, and one rules file. Shared for ideas: take what helps and make it yours.">
 <meta property="og:title" content="Agent Kitchen">
-<meta property="og:description" content="How I run coding agents. Shared for ideas: take what helps and make it yours.">
+<meta property="og:description" content="One orchestrator per project. How I run coding agents, shared for ideas.">
 <meta property="og:image" content="https://stack.yiin.dev/img/hero.webp">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%23C5B5FE'/><path d='M9 15a7 7 0 0 1 14 0v7H9z' fill='%23fff'/><circle cx='13' cy='17' r='1.6' fill='%232e1b6e'/><circle cx='19' cy='17' r='1.6' fill='%232e1b6e'/><path d='M10 12a3 3 0 0 1 3-4 4 4 0 0 1 6 0 3 3 0 0 1 3 4z' fill='%23fff' stroke='%232e1b6e'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -71,21 +71,21 @@ code,.mono{font-family:var(--mono);font-size:.86em}
 .kicker{font-family:var(--mono);font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .block h2{font-size:clamp(32px,5vw,52px);margin:6px 0 28px}
 
-/* ---------- size ladder ---------- */
-.ladder{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;align-items:end}
-@media (max-width:720px){.ladder{grid-template-columns:1fr}}
-.rung{border-radius:22px;padding:20px;text-decoration:none;display:flex;flex-direction:column;gap:10px;transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+/* ---------- 1 project, 1 orchestrator cards ---------- */
+.loop-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+@media (max-width:780px){.loop-grid{grid-template-columns:1fr}}
+.rung{border-radius:22px;padding:22px;text-decoration:none;display:flex;flex-direction:column;gap:10px;transition:transform .2s cubic-bezier(.2,.8,.2,1)}
 @media (hover:hover) and (pointer:fine){.rung:hover{transform:translateY(-4px)}}
-.rung .size{font-family:var(--display);font-weight:800;font-size:28px;display:flex;align-items:center;gap:10px}
-.rung .size .icon{width:34px;height:34px;stroke-width:1.8}
-.rung .cmd{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:auto}
-.chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 12px;font-family:var(--mono);font-size:14px;font-weight:500;white-space:nowrap}
-.rung .sub{font-size:15px;opacity:.85}
-.r1{background:var(--cook);color:var(--cook-ink);min-height:190px}
-.r2{background:var(--plan);color:var(--plan-ink);min-height:250px}
-.r3{background:var(--orch);color:var(--orch-ink);min-height:310px}
-@media (max-width:720px){.r1,.r2,.r3{min-height:0}}
+.rung .size{font-family:var(--display);font-weight:800;font-size:26px;display:flex;align-items:center;gap:10px}
+.rung .size .icon{width:30px;height:30px;stroke-width:1.8}
+.rung .cmd{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:auto;padding-top:8px}
+.chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 12px;font-family:var(--mono);font-size:13.5px;font-weight:500;white-space:nowrap}
+.rung .sub{font-size:15.5px;opacity:.9}
+.r-fix{background:var(--cook);color:var(--cook-ink)}
+.r-feat{background:var(--orch);color:var(--orch-ink)}
+.r-solo{background:var(--surface);color:var(--text);border:2px dashed var(--line)}
 .rung .chip{background:#ffffffaa;color:inherit}
+.r-solo .chip{background:var(--bg);border:1px solid var(--line)}
 .always{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
 @media (max-width:720px){.always{grid-template-columns:1fr}}
 .always a{display:flex;align-items:center;gap:14px;border-radius:18px;padding:14px 18px;text-decoration:none;font-weight:700}
@@ -95,22 +95,21 @@ code,.mono{font-family:var(--mono);font-size:.86em}
 .a-map{background:var(--map);color:var(--map-ink)}
 
 /* ---------- stack diagram ---------- */
-.stack{display:grid;grid-template-columns:1fr 150px;gap:12px}
+.stack{display:grid;grid-template-columns:1fr 170px;gap:12px}
 @media (max-width:720px){.stack{grid-template-columns:1fr}}
-.stack a,.s-menu{text-decoration:none;border-radius:16px;padding:14px 16px;display:block;transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+.stack a{text-decoration:none;border-radius:16px;padding:14px 16px;display:block;transition:transform .2s cubic-bezier(.2,.8,.2,1)}
 @media (hover:hover) and (pointer:fine){.stack a:hover{transform:scale(1.015)}}
 .stack .t{font-family:var(--display);font-weight:800;font-size:20px;display:flex;align-items:center;gap:8px}
-.stack .d{font-size:14px;opacity:.85}
+.stack .d{font-size:14px;opacity:.85;margin-top:2px}
 .s-roof{background:var(--orch);color:var(--orch-ink);clip-path:polygon(4% 0,96% 0,100% 100%,0 100%);text-align:center;padding-top:18px!important}
 .s-roof .t{justify-content:center}
-.s-mid{display:grid;grid-template-columns:1fr auto 1fr auto 1.4fr;gap:8px;align-items:center}
+.s-mid{display:grid;grid-template-columns:1.25fr auto 1fr;gap:10px;align-items:stretch}
 @media (max-width:720px){.s-mid{grid-template-columns:1fr}.s-mid .arrow{transform:rotate(90deg);justify-self:center}}
-.s-plan{background:var(--plan);color:var(--plan-ink)}
-.s-menu{background:var(--surface);border:2px dashed var(--line);color:var(--text)}
-.s-epic{background:var(--epic);color:var(--epic-ink)}
-.s-epic .pots{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.s-epic .pots span{background:var(--cook);color:var(--cook-ink);border-radius:10px;padding:4px 8px;font-family:var(--mono);font-size:12px}
-.arrow{color:var(--muted);font-size:24px;font-weight:700;line-height:1}
+.s-lanes{background:var(--cook);color:var(--cook-ink)}
+.s-skills{background:var(--plan);color:var(--plan-ink)}
+.s-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.s-tags span{background:#ffffffaa;color:inherit;border-radius:10px;padding:4px 9px;font-family:var(--mono);font-size:12px;font-weight:500}
+.arrow{color:var(--muted);font-size:22px;font-weight:700;line-height:1;align-self:center}
 .s-floor{background:var(--rules);color:var(--rules-ink);background-image:repeating-linear-gradient(90deg,transparent 0 46px,#00000012 46px 48px)}
 .s-wall{background:var(--map);color:var(--map-ink);display:flex!important;flex-direction:column;justify-content:center;text-align:center;gap:6px}
 .s-wall .t{justify-content:center;flex-direction:column}
@@ -118,25 +117,22 @@ code,.mono{font-family:var(--mono);font-size:.86em}
 .caption{font-family:var(--mono);font-size:13px;color:var(--muted);margin-top:10px}
 
 /* ---------- piece panels ---------- */
-.piece{border-radius:28px;padding:22px;margin:22px 0;display:grid;gap:22px;scroll-margin-top:16px}
+.piece{border-radius:28px;padding:22px;margin:28px 0;display:grid;gap:22px;scroll-margin-top:16px}
 @media (min-width:960px){.piece{grid-template-columns:0.85fr 1.15fr;padding:28px;align-items:start}.piece.flip .art{order:2}.piece .art{position:sticky;top:20px}}
 .piece .art img{border-radius:18px;width:100%;height:auto;aspect-ratio:1200/896}
 .piece h2{font-size:clamp(34px,5vw,50px);font-weight:800}
 .piece .tag{font-family:var(--mono);font-size:14px;margin:8px 0 0;opacity:.85}
-.piece .what{font-size:19px;font-weight:500;margin:14px 0 0;max-width:36ch}
+.piece .what{font-size:19px;font-weight:500;margin:14px 0 0;max-width:38ch}
 .runs-on{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:12px 0 0}
 .runs-on .lbl{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.8;margin-right:4px}
 .runs-on .chip{background:#ffffffaa;color:inherit}
 .p-rules{background:var(--rules);color:var(--rules-ink)}
-.p-cook{background:var(--cook);color:var(--cook-ink)}
-.p-plan{background:var(--plan);color:var(--plan-ink)}
-.p-epic{background:var(--epic);color:var(--epic-ink)}
 .p-orch{background:var(--orch);color:var(--orch-ink)}
 .p-map{background:var(--map);color:var(--map-ink)}
 .card{background:#ffffffc4;border-radius:18px;padding:16px;margin-top:16px;color:#1d1a24}
 .card h3{font-size:13px;font-family:var(--mono);font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:#6a6475;margin-bottom:12px}
-.note{display:flex;gap:12px;align-items:center;font-size:15px}
-.note .icon{width:28px;height:28px}
+.card ul{margin:0;padding-left:20px;font-size:15px}
+.card li{margin:4px 0}
 .uses{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
 @media (max-width:560px){.uses{grid-template-columns:1fr}}
 .uses ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
@@ -151,72 +147,6 @@ code,.mono{font-family:var(--mono);font-size:.86em}
 .files{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;align-items:center}
 .files a{display:inline-flex;align-items:center;gap:6px;background:#00000014;border-radius:999px;padding:6px 12px;font-family:var(--mono);font-size:13px;text-decoration:none;min-height:34px}
 @media (hover:hover) and (pointer:fine){.files a:hover{background:#00000024}}
-
-/* ---------- cook-it: dial + pipeline ---------- */
-.seg{display:flex;gap:6px;flex-wrap:wrap}
-.seg button{flex:1;min-height:44px;border-radius:12px;border:2px solid #e8e1d6;background:#fff;font:600 15px var(--body);color:#1d1a24;cursor:pointer;padding:0 10px;transition:transform .12s ease}
-.seg button:active{transform:scale(.97)}
-.seg button[aria-pressed="true"]{border-color:var(--cook-ink);background:var(--cook);color:var(--cook-ink)}
-.dial-row{display:grid;grid-template-columns:140px 1fr;gap:14px;align-items:center;margin-top:14px}
-@media (max-width:480px){.dial-row{grid-template-columns:1fr;justify-items:center}}
-.dial svg{width:140px;height:84px;display:block}
-.needle{transform-origin:70px 72px;transition:transform .5s cubic-bezier(.3,1.4,.5,1)}
-@media (prefers-reduced-motion: reduce){.needle{transition:none}}
-.crew{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 6px;justify-items:center}
-.bot{display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;max-width:90px;text-align:center;font-size:12px;line-height:1.15;transition:opacity .3s ease,transform .3s ease}
-.bot i{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:var(--cook);color:var(--cook-ink)}
-.bot i .icon{width:22px;height:22px}
-.bot.off{opacity:.18;transform:scale(.9)}
-.pipe{display:flex;justify-content:space-between;position:relative}
-.pipe::before{content:"";position:absolute;left:20px;right:20px;top:20px;height:3px;background:var(--cook);border-radius:2px}
-.pipe div{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;width:40px}
-.pipe i{width:40px;height:40px;border-radius:999px;background:#fff;border:3px solid var(--cook);display:grid;place-items:center;color:var(--cook-ink)}
-.pipe i .icon{width:18px;height:18px}
-@media (max-width:400px){.pipe i{width:34px;height:34px}.pipe::before{top:17px}.pipe div{width:34px;font-size:11px}}
-
-/* ---------- plan-epic: scouts -> merge -> rail ---------- */
-.planflow{display:grid;grid-template-columns:auto auto auto auto 1fr;gap:10px;align-items:center}
-@media (max-width:620px){.planflow{grid-template-columns:1fr;justify-items:center}.planflow .arrow{transform:rotate(90deg)}}
-.scouts{display:grid;grid-template-columns:repeat(2,38px);gap:6px}
-.scout{width:38px;height:38px;border-radius:12px;background:var(--plan);color:var(--plan-ink);display:grid;place-items:center}
-.scout .icon{width:20px;height:20px;animation:scan 2.4s ease-in-out infinite}
-.scout:nth-child(2) .icon{animation-delay:.3s}.scout:nth-child(3) .icon{animation-delay:.6s}.scout:nth-child(4) .icon{animation-delay:.9s}.scout:nth-child(5) .icon{animation-delay:1.2s}.scout:nth-child(6) .icon{animation-delay:1.5s}
-@keyframes scan{0%,100%{transform:translateX(-3px)}50%{transform:translateX(3px)}}
-.merge{width:56px;height:56px;border-radius:18px;background:var(--plan-ink);color:#fff;display:grid;place-items:center}
-.merge .icon{width:28px;height:28px}
-.rail{display:flex;align-items:center;flex-wrap:wrap;row-gap:8px}
-.rcard{width:48px;height:60px;border-radius:8px;background:#fff;border:2px solid var(--plan-ink);color:var(--plan-ink);display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:var(--display);font-weight:800;font-size:22px}
-.rcard small{font-family:var(--body);font-size:8px;font-weight:700;letter-spacing:.04em}
-.rcard.hand{background:var(--plan-ink);color:#fff;clip-path:polygon(0 0,72% 0,100% 20%,100% 100%,0 100%)}
-.rail .link{width:12px;height:3px;background:var(--plan-ink);opacity:.5}
-.anim .rcard{opacity:0;transform:translateY(8px)}
-.anim.seen .rcard{animation:deal .5s cubic-bezier(.2,.8,.2,1) forwards}
-.anim.seen .rail > :nth-child(3){animation-delay:.25s}.anim.seen .rail > :nth-child(5){animation-delay:.5s}.anim.seen .rail > :nth-child(7){animation-delay:.75s}.anim.seen .rail > :nth-child(9){animation-delay:1s}
-@keyframes deal{to{opacity:1;transform:none}}
-@media (prefers-reduced-motion: reduce){.scout .icon{animation:none}.anim .rcard,.anim.seen .rcard{animation:none;opacity:1;transform:none}}
-
-/* ---------- cook-epic: pots ---------- */
-.stove{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;position:relative;padding-top:32px}
-.pot{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;text-align:center}
-.pot svg{width:100%;max-width:74px;height:auto;overflow:visible}
-.pot .lbl{font-family:var(--mono);font-size:11px;color:#6a6475}
-.ticks{display:flex;gap:3px;min-height:20px;flex-wrap:wrap;justify-content:center}
-.ticks span{width:18px;height:18px;border-radius:6px;display:grid;place-items:center;color:#fff}
-.ticks span .icon{width:12px;height:12px;stroke-width:3}
-.ticks.ok span{background:var(--ok)} .ticks.bad span{background:var(--bad)}
-.steam path{animation:steam 1.8s ease-in-out infinite;opacity:0}
-.steam path:nth-child(2){animation-delay:.6s}.steam path:nth-child(3){animation-delay:1.2s}
-@keyframes steam{0%{opacity:0;transform:translateY(6px)}40%{opacity:.8}100%{opacity:0;transform:translateY(-10px)}}
-@media (prefers-reduced-motion: reduce){.steam path{animation:none;opacity:.6}}
-.simmer{position:absolute;top:0;left:40%;width:20%;display:flex;justify-content:center;animation:walk 8s steps(1) infinite}
-.simmer span{background:var(--epic-ink);color:#fff;border-radius:999px;padding:3px 10px;font-family:var(--mono);font-size:12px;display:inline-flex;gap:5px;align-items:center}
-.simmer .icon{width:14px;height:14px}
-@keyframes walk{0%{left:0}25%{left:20%}50%{left:40%}75%{left:60%}}
-@media (prefers-reduced-motion: reduce){.simmer{animation:none}}
-.keyrow{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:14px;font-size:13px;color:#4c4658}
-.keyrow span{display:inline-flex;align-items:center;gap:5px}
-.keyrow .k{width:18px;height:18px;border-radius:6px;display:inline-grid;place-items:center;color:#fff}
-.keyrow .k .icon{width:12px;height:12px;stroke-width:3}
 
 /* ---------- orchestrate: lanes ---------- */
 .lanes{display:flex;flex-direction:column;gap:8px}
@@ -239,6 +169,21 @@ code,.mono{font-family:var(--mono);font-size:.86em}
 @media (max-width:420px){.asks{grid-template-columns:repeat(2,1fr)}}
 .asks div{display:flex;flex-direction:column;align-items:center;gap:6px;background:#f6f3ff;border-radius:14px;padding:12px 6px;font-size:13px;font-weight:700;color:var(--orch-ink);text-align:center}
 .asks .icon{width:28px;height:28px}
+
+/* ---------- lane skills ---------- */
+.skills-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+@media (max-width:860px){.skills-grid{grid-template-columns:1fr}}
+.skill-card{border-radius:22px;padding:20px;display:flex;flex-direction:column;gap:10px}
+.skill-card h3{font-size:26px;font-weight:800;display:flex;align-items:center;gap:10px}
+.skill-card h3 .icon{width:26px;height:26px}
+.skill-card .when{font-family:var(--mono);font-size:12.5px;opacity:.82}
+.skill-card p{margin:0;font-size:15.5px}
+.skill-card ul{margin:2px 0 0;padding-left:18px;font-size:14.5px}
+.skill-card li{margin:4px 0}
+.skill-card .files{margin-top:auto;padding-top:8px}
+.sk-best{background:var(--plan);color:var(--plan-ink)}
+.sk-design{background:var(--cook);color:var(--cook-ink)}
+.sk-council{background:var(--epic);color:var(--epic-ink)}
 
 /* ---------- project-map: mini map ---------- */
 .mini{background:#17151f;color:#ecebf2;border-radius:18px;padding:16px;margin-top:16px;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:10px}
@@ -340,8 +285,6 @@ footer{padding:56px 16px 64px;color:var(--muted);font-size:14px;text-align:cente
 .room .idea ol{margin:8px 0 0;padding-left:20px}
 .room .idea li{margin:3px 0}
 .room .idea .side{color:var(--muted);font-size:14px}
-.card ul{margin:0;padding-left:20px;font-size:15px}
-.card li{margin:4px 0}
 </style>
 </head>
 <body>
@@ -350,8 +293,6 @@ footer{padding:56px 16px 64px;color:var(--muted);font-size:14px;text-align:cente
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
-  <symbol id="i-dish" viewBox="0 0 24 24"><path d="M4 16a8 8 0 0 1 16 0M2 19h20M12 6V4"/></symbol>
-  <symbol id="i-menu" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></symbol>
   <symbol id="i-store" viewBox="0 0 24 24"><path d="M4 10v10h16V10M3 10l2-6h14l2 6zM10 20v-5h4v5"/></symbol>
   <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="4"/><path d="M12 4v4"/><circle cx="12" cy="3.5" r="1"/><circle cx="9" cy="14" r="1.2"/><circle cx="15" cy="14" r="1.2"/></symbol>
   <symbol id="i-pot" viewBox="0 0 24 24"><path d="M4 10h16v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM2 10h2M20 10h2M9 6c0-1 1-1 1-2M14 6c0-1 1-1 1-2"/></symbol>
@@ -363,20 +304,12 @@ footer{padding:56px 16px 64px;color:var(--muted);font-size:14px;text-align:cente
   <symbol id="i-stop" viewBox="0 0 24 24"><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z"/><path d="M8.5 12h7"/></symbol>
   <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M10 2h4"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></symbol>
-  <symbol id="i-merge" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="12" r="2"/><path d="M8 6c5 0 4 6 8 6M8 18c5 0 4-6 8-6"/></symbol>
   <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></symbol>
-  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></symbol>
-  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="i-flask" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.5 15h9"/></symbol>
-  <symbol id="i-commit" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M3 12h5.5M15.5 12H21"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
-  <symbol id="i-done" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="m8 12 3 3 5-6"/></symbol>
-  <symbol id="i-critic" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M12 8v3M12 13.5v.01"/></symbol>
   <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.5 0-1-.8-1.3-.8-2.2 0-.8.7-1.3 1.5-1.3H17a4 4 0 0 0 4-4c0-5-4-9-9-9z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/></symbol>
-  <symbol id="i-browser" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M6 6.5h.01M8.5 6.5h.01"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></symbol>
-  <symbol id="i-question" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.4V14M12 17.5v.01"/></symbol>
   <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M14.5 9.5c-.5-1-1.5-1.5-2.5-1.5-1.5 0-2.5.8-2.5 2s1 1.6 2.5 2 2.5.8 2.5 2-1 2-2.5 2c-1 0-2-.5-2.5-1.5M12 6.5V8M12 16v1.5"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
   <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2c3 .2 5.5 2.5 5.5 5.8"/></symbol>
@@ -391,6 +324,7 @@ footer{padding:56px 16px 64px;color:var(--muted);font-size:14px;text-align:cente
   <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M12 15h5"/></symbol>
   <symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></symbol>
   <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 0 0-5.3 5.3L4 17l3 3 5.2-5.2a4 4 0 0 0 5.3-5.3L15 12l-3-3z"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/></symbol>
 </svg>
 
 <button class="theme-toggle" id="theme" type="button" aria-label="Switch light or dark theme"><svg class="icon"><use href="#i-sun"/></svg></button>
@@ -400,19 +334,19 @@ footer{padding:56px 16px 64px;color:var(--muted);font-size:14px;text-align:cente
   <div class="wrap hero-grid">
     <div>
       <h1>The agent <span>kitchen</span></h1>
-      <p>How I run coding agents, shared for ideas. Take what fits your work.</p>
+      <p>One orchestrator per project. Tell it what you want, and it runs the team. Shared for ideas.</p>
       <div class="btns">
         <a class="btn primary" href="stack.tar.gz" download><svg class="icon"><use href="#i-download"/></svg>Download all</a>
         <a class="btn ghost" href="#install"><svg class="icon"><use href="#i-terminal"/></svg>Install</a>
       </div>
       <div class="legend" aria-label="Legend">
         <span><svg class="icon"><use href="#i-bot"/></svg>robot = AI agent</span>
-        <span><svg class="icon"><use href="#i-dish"/></svg>dish = one task</span>
-        <span><svg class="icon"><use href="#i-menu"/></svg>menu = epic</span>
+        <span><svg class="icon"><use href="#i-branch"/></svg>lane = one task in its own worktree</span>
         <span><svg class="icon"><use href="#i-gate"/></svg>gate = tests pass</span>
+        <span><svg class="icon"><use href="#i-map"/></svg>map = live board</span>
       </div>
     </div>
-    <img class="hero-img" src="img/hero.webp" width="1376" height="768" alt="A night kitchen run by small robot chefs: a head chef with a clipboard at the center, a robot pinning recipe cards on the left, three robots tending pots, and a route map board on the right.">
+    <img class="hero-img" src="img/hero.webp" width="1376" height="768" alt="A night kitchen run by small robot chefs: a head chef with a clipboard at the center, robots working at stations around the room, and a live progress board on the right wall.">
   </div>
 </header>
 
@@ -425,7 +359,7 @@ footer{padding:56px 16px 64px;color:var(--muted);font-size:14px;text-align:cente
   <p class="lede">This is the setup that works for me. Take the parts that help you.</p>
   <div class="ideas">
     <div class="idea"><b><svg class="icon"><use href="#i-check"/></svg>Pick what fits</b>No piece needs the others. Use one skill, a single rule, or only the idea behind it.</div>
-    <div class="idea"><b><svg class="icon"><use href="#i-wrench"/></svg>Every tool is my choice</b><code>bd</code> is my issue tracker and <code>simmer</code> is my runner. Any tracker or runner can do the same job.</div>
+    <div class="idea"><b><svg class="icon"><use href="#i-wrench"/></svg>Every tool is my choice</b><code>bd</code> is my issue tracker and <code>simmer</code> runs headless lanes. Any tracker or runner can do the same job.</div>
     <div class="idea"><b><svg class="icon"><use href="#i-bot"/></svg>Let your agent adapt it</b>Your agent knows your tools and habits. Ask it what to take from here and what to change.</div>
   </div>
   <div class="term ask">
@@ -439,27 +373,28 @@ workflow. Keep what already works. Skip what we do not need.</pre>
 <!-- ================= PICK ================= -->
 <section class="block" id="pick">
   <div class="kicker">Step 1</div>
-  <h2>How big is the job?</h2>
-  <div class="ladder">
-    <a class="rung r1" href="#cook-it">
-      <div class="size"><svg class="icon"><use href="#i-dish"/></svg>One dish</div>
-      <div class="sub">A bug fix, one feature</div>
-      <div class="cmd"><span class="chip">/cook-it</span></div>
+  <h2>One project, one orchestrator</h2>
+  <p class="lede">I dropped separate single-task and epic workflows. Every active project gets one <code>/orchestrate</code> session, and it handles everything from small annoyances to big features.</p>
+  <div class="loop-grid">
+    <a class="rung r-fix" href="#orchestrate">
+      <div class="size"><svg class="icon"><use href="#i-wrench"/></svg>"This annoys me"</div>
+      <div class="sub">Describe a bug or rough edge. The orchestrator sends one lane to fix it, test it, and land it.</div>
+      <div class="cmd"><span class="chip">/orchestrate</span><span aria-hidden="true">→</span><span class="chip">1 fix lane</span></div>
     </a>
-    <a class="rung r2" href="#plan-epic">
-      <div class="size"><svg class="icon"><use href="#i-menu"/></svg>A menu</div>
-      <div class="sub">A big goal, many commits</div>
-      <div class="cmd"><span class="chip">/plan-epic</span><span aria-hidden="true">→</span><span class="chip">/cook-epic</span></div>
+    <a class="rung r-feat" href="#orchestrate">
+      <div class="size"><svg class="icon"><use href="#i-spark"/></svg>"Support feature X"</div>
+      <div class="sub">Ask for an outcome. It dispatches a research lane first, then parallel build, review, and test lanes.</div>
+      <div class="cmd"><span class="chip">research</span><span aria-hidden="true">→</span><span class="chip">lanes</span><span aria-hidden="true">→</span><span class="chip">release</span></div>
     </a>
-    <a class="rung r3" href="#orchestrate">
-      <div class="size"><svg class="icon"><use href="#i-store"/></svg>The restaurant</div>
-      <div class="sub">A whole project, many streams, over days</div>
-      <div class="cmd"><span class="chip">/orchestrate</span></div>
+    <a class="rung r-solo" href="#agents-md">
+      <div class="size"><svg class="icon"><use href="#i-chat"/></svg>One-off repo</div>
+      <div class="sub">A quick tweak in a side project you rarely touch. No workflow needed: current models plus <code>AGENTS.md</code> handle it straight away.</div>
+      <div class="cmd"><span class="chip">plain chat</span></div>
     </a>
   </div>
   <div class="always">
-    <a class="a-rules" href="#agents-md"><svg class="icon"><use href="#i-file"/></svg><span>AGENTS.md<small>Always on. The rules every agent reads.</small></span></a>
-    <a class="a-map" href="#project-map"><svg class="icon"><use href="#i-map"/></svg><span>project-map<small>Any time you ask "where are we?"</small></span></a>
+    <a class="a-rules" href="#agents-md"><svg class="icon"><use href="#i-file"/></svg><span>AGENTS.md<small>Always on. The rules every agent and lane reads.</small></span></a>
+    <a class="a-map" href="#project-map"><svg class="icon"><use href="#i-map"/></svg><span>project-map<small>The live board on the wall. Status, proof, and decisions.</small></span></a>
   </div>
 </section>
 
@@ -469,223 +404,35 @@ workflow. Keep what already works. Skip what we do not need.</pre>
   <h2>How it stacks</h2>
   <div class="stack">
     <div class="stack-main">
-      <a class="s-roof" href="#orchestrate"><div class="t"><svg class="icon"><use href="#i-store"/></svg>/orchestrate</div><div class="d">The head chef. Runs everything below. Writes no code.</div></a>
+      <a class="s-roof" href="#orchestrate"><div class="t"><svg class="icon"><use href="#i-store"/></svg>/orchestrate</div><div class="d">The head chef. One per project. Plans, dispatches, verifies, releases. Writes no code.</div></a>
       <div class="s-mid">
-        <a class="s-plan" href="#plan-epic"><div class="t"><svg class="icon"><use href="#i-pencil"/></svg>/plan-epic</div><div class="d">Writes the menu</div></a>
-        <span class="arrow" aria-hidden="true">→</span>
-        <div class="s-menu"><div class="t"><svg class="icon"><use href="#i-menu"/></svg>Menu</div><div class="d">An epic in <code>bd</code></div></div>
-        <span class="arrow" aria-hidden="true">→</span>
-        <a class="s-epic" href="#cook-epic"><div class="t"><svg class="icon"><use href="#i-pot"/></svg>/cook-epic</div><div class="d">Cooks every dish</div>
-          <div class="pots"><span>/cook-it</span><span>/cook-it</span><span>/cook-it</span></div></a>
+        <a class="s-lanes" href="#orchestrate">
+          <div class="t"><svg class="icon"><use href="#i-pot"/></svg><span>Parallel lanes (<code>simmer</code>)</span></div>
+          <div class="d">Fresh robots in isolated worktrees, mixed models and harnesses</div>
+          <div class="s-tags"><span>research</span><span>build</span><span>review</span><span>release</span></div>
+        </a>
+        <span class="arrow" aria-hidden="true">+</span>
+        <a class="s-skills" href="#lane-skills">
+          <div class="t"><svg class="icon"><use href="#i-wrench"/></svg>Lane skills</div>
+          <div class="d">Loaded when a lane or call needs them</div>
+          <div class="s-tags"><span>/best-effort</span><span>/working-on-design</span><span>/council</span></div>
+        </a>
       </div>
       <a class="s-floor" href="#agents-md"><div class="t"><svg class="icon"><use href="#i-file"/></svg>AGENTS.md</div><div class="d">The floor. Every agent stands on these rules.</div></a>
     </div>
-    <a class="s-wall" href="#project-map"><div class="t"><svg class="icon" style="width:34px;height:34px"><use href="#i-map"/></svg>project-map</div><div class="d">On the wall. Shows the state of it all.</div></a>
+    <a class="s-wall" href="#project-map"><div class="t"><svg class="icon" style="width:34px;height:34px"><use href="#i-map"/></svg>project-map</div><div class="d">On the wall. The default report for everything running.</div></a>
   </div>
   <div class="caption">tap a block to jump to it</div>
 </section>
 
-<!-- ================= COOK-IT ================= -->
-<section class="piece p-cook" id="cook-it">
-  <div class="art"><img src="img/cookit.webp" width="1200" height="896" loading="lazy" alt="A robot chef cooks one dish in a pan while a second robot tastes it and gives a thumbs up. A finished plate with a check flag waits on the counter."></div>
-  <div>
-    <h2>/cook-it</h2>
-    <p class="tag">one chef · one dish · start to finish</p>
-    <p class="what">Give it one task. It plans, codes, reviews, tests, commits and closes the issue.</p>
-
-    <div class="card">
-      <h3>The full cycle</h3>
-      <div class="pipe">
-        <div><i><svg class="icon"><use href="#i-pencil"/></svg></i>plan</div>
-        <div><i><svg class="icon"><use href="#i-code"/></svg></i>code</div>
-        <div><i><svg class="icon"><use href="#i-eye"/></svg></i>review</div>
-        <div><i><svg class="icon"><use href="#i-flask"/></svg></i>test</div>
-        <div><i><svg class="icon"><use href="#i-commit"/></svg></i>commit</div>
-        <div><i><svg class="icon"><use href="#i-up"/></svg></i>push</div>
-        <div><i><svg class="icon"><use href="#i-done"/></svg></i>close</div>
-      </div>
-    </div>
-
-    <div class="card">
-      <h3>More risk, more checkers</h3>
-      <div class="seg" role="group" aria-label="Task size">
-        <button type="button" data-level="0" aria-pressed="false">Tiny fix</button>
-        <button type="button" data-level="1" aria-pressed="true">Feature</button>
-        <button type="button" data-level="2" aria-pressed="false">Users see it</button>
-      </div>
-      <div class="dial-row">
-        <div class="dial" aria-hidden="true">
-          <svg viewBox="0 0 140 84">
-            <path d="M14 72a56 56 0 0 1 112 0" fill="none" stroke="#ece4d8" stroke-width="14" stroke-linecap="round"/>
-            <path d="M14 72a56 56 0 0 1 16.4-39.6" fill="none" stroke="#7fd8a8" stroke-width="14" stroke-linecap="round"/>
-            <path d="M42 24a56 56 0 0 1 56 0" fill="none" stroke="#f2c46b" stroke-width="14"/>
-            <path d="M109.6 32.4A56 56 0 0 1 126 72" fill="none" stroke="#ff8b98" stroke-width="14" stroke-linecap="round"/>
-            <g class="needle" id="needle"><path d="M70 72 70 26" stroke="#5e2300" stroke-width="5" stroke-linecap="round"/></g>
-            <circle cx="70" cy="72" r="8" fill="#5e2300"/>
-          </svg>
-        </div>
-        <div class="crew" id="crew">
-          <div class="bot" data-min="0"><i><svg class="icon"><use href="#i-bot"/></svg></i>chef + self-check</div>
-          <div class="bot" data-min="1"><i><svg class="icon"><use href="#i-critic"/></svg></i>plan critic</div>
-          <div class="bot" data-min="1"><i><svg class="icon"><use href="#i-eye"/></svg></i>reviewer</div>
-          <div class="bot" data-min="1"><i><svg class="icon"><use href="#i-eye"/></svg></i>reviewer</div>
-          <div class="bot" data-min="2"><i><svg class="icon"><use href="#i-palette"/></svg></i>design reviewer</div>
-          <div class="bot" data-min="2"><i><svg class="icon"><use href="#i-browser"/></svg></i>tester in the real app</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="uses">
-      <div class="yes"><h3>Use it for</h3><ul>
-        <li><svg class="icon"><use href="#i-check"/></svg>A bug fix</li>
-        <li><svg class="icon"><use href="#i-check"/></svg>One feature or refactor</li>
-        <li><svg class="icon"><use href="#i-check"/></svg>One dish from a menu</li>
-      </ul></div>
-      <div class="no"><h3>Skip it when</h3><ul>
-        <li><svg class="icon"><use href="#i-x"/></svg>You don't know what you want yet</li>
-        <li><svg class="icon"><use href="#i-x"/></svg>Tests already fail</li>
-        <li><svg class="icon"><use href="#i-x"/></svg>It needs many commits</li>
-      </ul></div>
-    </div>
-    <div class="files"><a href="https://github.com/Yiin/simmer/blob/main/skills/cook-it/SKILL.md"><svg class="icon"><use href="#i-file"/></svg>cook-it/SKILL.md</a><a href="files/skills/best-effort/SKILL.md"><svg class="icon"><use href="#i-file"/></svg>best-effort/SKILL.md</a></div>
-  </div>
-</section>
-
-<!-- ================= PLAN-EPIC ================= -->
-<section class="piece p-plan flip" id="plan-epic">
-  <div class="art"><img src="img/planepic.webp" width="1200" height="896" loading="lazy" alt="A robot chef lays out recipe cards joined by red strings on a big table while small scout robots with magnifying glasses bring notes from the pantry."></div>
-  <div>
-    <h2>/plan-epic</h2>
-    <p class="tag">big goal → a menu of small dishes</p>
-    <p class="what">Scouts read the code. One chef turns what they find into ordered task cards.</p>
-
-    <div class="card anim">
-      <h3>How a menu gets written</h3>
-      <div class="planflow">
-        <div class="scouts" role="img" aria-label="3 to 6 scout agents read the code in parallel">
-          <div class="scout"><svg class="icon"><use href="#i-search"/></svg></div>
-          <div class="scout"><svg class="icon"><use href="#i-search"/></svg></div>
-          <div class="scout"><svg class="icon"><use href="#i-search"/></svg></div>
-          <div class="scout"><svg class="icon"><use href="#i-search"/></svg></div>
-          <div class="scout"><svg class="icon"><use href="#i-search"/></svg></div>
-          <div class="scout"><svg class="icon"><use href="#i-search"/></svg></div>
-        </div>
-        <span class="arrow" aria-hidden="true">→</span>
-        <div class="merge" role="img" aria-label="One agent merges the findings"><svg class="icon"><use href="#i-merge"/></svg></div>
-        <span class="arrow" aria-hidden="true">→</span>
-        <div class="rail" role="img" aria-label="Ordered task cards. The last card holds the handoff notes.">
-          <div class="rcard">1</div><span class="link"></span>
-          <div class="rcard">2</div><span class="link"></span>
-          <div class="rcard">3</div><span class="link"></span>
-          <div class="rcard">4</div><span class="link"></span>
-          <div class="rcard hand"><svg class="icon"><use href="#i-file"/></svg><small>HANDOFF</small></div>
-        </div>
-      </div>
-    </div>
-
-    <div class="nums">
-      <div class="num"><b>3–6</b><span>scouts in parallel</span></div>
-      <div class="num"><b>1</b><span>commit per card</span></div>
-      <div class="num"><b>0</b><span>memory needed to continue</span></div>
-    </div>
-    <div class="card note">
-      <svg class="icon" style="color:var(--plan-ink)"><use href="#i-branch"/></svg>
-      <span><b>Order with links, not priorities.</b> A card that must go first must block the others.</span>
-    </div>
-
-    <div class="uses">
-      <div class="yes"><h3>Use it for</h3><ul>
-        <li><svg class="icon"><use href="#i-check"/></svg>Work too big for one dish</li>
-        <li><svg class="icon"><use href="#i-check"/></svg>Work you'll run while away</li>
-      </ul></div>
-      <div class="no"><h3>Skip it when</h3><ul>
-        <li><svg class="icon"><use href="#i-x"/></svg>It's one task</li>
-        <li><svg class="icon"><use href="#i-x"/></svg>You're still asking "what should we do?"</li>
-      </ul></div>
-    </div>
-    <div class="files"><a href="files/skills/plan-epic/SKILL.md"><svg class="icon"><use href="#i-file"/></svg>plan-epic/SKILL.md</a></div>
-  </div>
-</section>
-
-<!-- ================= COOK-EPIC ================= -->
-<section class="piece p-epic" id="cook-epic">
-  <div class="art"><img src="img/cookepic.webp" width="1200" height="896" loading="lazy" alt="A row of pots on a long stove, each with its own small robot chef. Order tickets hang on a rail above. Finished dishes with green checks slide onto the pass."></div>
-  <div>
-    <h2>/cook-epic</h2>
-    <p class="tag">the whole menu · while you sleep</p>
-    <p class="what">A runner called <code>simmer</code> gives each dish to a fresh robot, checks it, and serves it.</p>
-    <div class="runs-on"><span class="lbl">runs on</span><span class="chip">Claude Code</span><span class="chip">Codex</span><span class="chip">omp</span><span class="chip">Gemini CLI</span><span class="chip">Kimi</span><span class="chip">OpenCode</span><span class="chip">Crush</span></div>
-
-    <div class="card">
-      <h3>The stove</h3>
-      <div class="stove">
-        <div class="simmer" aria-hidden="true"><span><svg class="icon"><use href="#i-eye"/></svg>simmer</span></div>
-        <div class="pot">
-          <svg viewBox="0 0 70 60" aria-hidden="true"><rect x="8" y="22" width="54" height="32" rx="9" fill="#1d9a62"/><rect x="4" y="16" width="62" height="8" rx="4" fill="#157a4c"/><rect x="29" y="9" width="12" height="7" rx="3" fill="#157a4c"/></svg>
-          <div class="ticks ok" title="commits, issue closed, tests green"><span><svg class="icon"><use href="#i-commit"/></svg></span><span><svg class="icon"><use href="#i-ticket"/></svg></span><span><svg class="icon"><use href="#i-gate"/></svg></span></div>
-          <span class="lbl">served</span>
-        </div>
-        <div class="pot">
-          <svg viewBox="0 0 70 60" aria-hidden="true"><rect x="8" y="22" width="54" height="32" rx="9" fill="#1d9a62"/><rect x="4" y="16" width="62" height="8" rx="4" fill="#157a4c"/><rect x="29" y="9" width="12" height="7" rx="3" fill="#157a4c"/></svg>
-          <div class="ticks ok"><span><svg class="icon"><use href="#i-commit"/></svg></span><span><svg class="icon"><use href="#i-ticket"/></svg></span><span><svg class="icon"><use href="#i-gate"/></svg></span></div>
-          <span class="lbl">served</span>
-        </div>
-        <div class="pot">
-          <svg viewBox="0 0 70 60" aria-hidden="true"><g class="steam" fill="none" stroke="#f08a24" stroke-width="3" stroke-linecap="round"><path d="M22 14c-4-4 4-6 0-11"/><path d="M35 14c-4-4 4-6 0-11"/><path d="M48 14c-4-4 4-6 0-11"/></g><rect x="8" y="22" width="54" height="32" rx="9" fill="#f08a24"/><rect x="4" y="18" width="62" height="6" rx="3" fill="#c96a10"/></svg>
-          <div class="ticks"></div>
-          <span class="lbl">cooking</span>
-        </div>
-        <div class="pot">
-          <svg viewBox="0 0 70 60" aria-hidden="true"><rect x="8" y="22" width="54" height="32" rx="9" fill="#d8434f"/><rect x="4" y="18" width="62" height="6" rx="3" fill="#a92f3a"/></svg>
-          <div class="ticks bad" title="failed twice"><span><svg class="icon"><use href="#i-x"/></svg></span><span><svg class="icon"><use href="#i-x"/></svg></span></div>
-          <span class="lbl">blocked</span>
-        </div>
-        <div class="pot">
-          <svg viewBox="0 0 70 60" aria-hidden="true"><rect x="8" y="22" width="54" height="32" rx="9" fill="#c9c4d3"/><rect x="4" y="18" width="62" height="6" rx="3" fill="#a9a3b6"/></svg>
-          <div class="ticks"></div>
-          <span class="lbl">waiting</span>
-        </div>
-      </div>
-      <div class="keyrow">
-        <span><span class="k" style="background:var(--ok)"><svg class="icon"><use href="#i-commit"/></svg></span>commits</span>
-        <span><span class="k" style="background:var(--ok)"><svg class="icon"><use href="#i-ticket"/></svg></span>issue closed</span>
-        <span><span class="k" style="background:var(--ok)"><svg class="icon"><use href="#i-gate"/></svg></span>tests green</span>
-        <span><span class="k" style="background:var(--bad)"><svg class="icon"><use href="#i-x"/></svg></span>2 fails = skip, move on</span>
-      </div>
-    </div>
-
-    <div class="nums">
-      <div class="num"><b>1</b><span>fresh robot per dish</span></div>
-      <div class="num"><b>3</b><span>checks before serving</span></div>
-      <div class="num"><b><svg class="icon"><use href="#i-redo"/></svg></b><span>crash? run it again, it resumes</span></div>
-      <div class="num"><b>7</b><span>harnesses, your own login</span></div>
-    </div>
-
-    <div class="uses">
-      <div class="yes"><h3>Use it for</h3><ul>
-        <li><svg class="icon"><use href="#i-check"/></svg>A menu from /plan-epic</li>
-        <li><svg class="icon"><use href="#i-check"/></svg>Runs while you're away</li>
-      </ul></div>
-      <div class="no"><h3>Skip it when</h3><ul>
-        <li><svg class="icon"><use href="#i-x"/></svg>No menu yet</li>
-        <li><svg class="icon"><use href="#i-x"/></svg>Dishes need your taste mid-run</li>
-      </ul></div>
-    </div>
-    <a class="card note" href="https://github.com/Yiin/simmer" style="text-decoration:none">
-      <svg class="icon" style="color:var(--epic-ink)"><use href="#i-pot"/></svg>
-      <span><b><code>simmer</code> is open source.</b> Its installer also sets up <code>/cook-it</code> and <code>/cook-epic</code>. github.com/Yiin/simmer</span>
-    </a>
-    <div class="files"><a href="https://github.com/Yiin/simmer/blob/main/skills/cook-epic/SKILL.md"><svg class="icon"><use href="#i-file"/></svg>cook-epic/SKILL.md</a></div>
-  </div>
-</section>
-
 <!-- ================= ORCHESTRATE ================= -->
-<section class="piece p-orch flip" id="orchestrate">
+<section class="piece p-orch" id="orchestrate">
   <div class="art"><img src="img/orchestrate.webp" width="1200" height="896" loading="lazy" alt="A head robot chef with a clipboard stands at the pass and points. Four robot cooks work at their own stations around it: bakery, salad, grill and sauce."></div>
   <div>
     <h2>/orchestrate</h2>
-    <p class="tag">head chef · never touches a pan</p>
-    <p class="what">You say what you want. It splits the work into lanes, runs a robot per lane, and checks every result. Any harness can be the head chef, and each lane can run on a different model.</p>
+    <p class="tag">1 project · 1 head chef · never touches a pan</p>
+    <p class="what">You say what annoys you or what you want built. It splits the work into lanes, runs a fresh robot per lane, verifies every result, and releases. Any harness can be the head chef, and each lane can run on a different model.</p>
+    <div class="runs-on"><span class="lbl">lanes run on</span><span class="chip">Claude Code</span><span class="chip">Codex</span><span class="chip">agy</span><span class="chip">omp</span><span class="chip">Gemini CLI</span><span class="chip">Kimi</span><span class="chip">OpenCode</span><span class="chip">Crush</span></div>
 
     <div class="card">
       <h3>Lanes running now</h3>
@@ -703,16 +450,17 @@ workflow. Keep what already works. Skip what we do not need.</pre>
     </div>
 
     <div class="card">
-      <h3>How a lane runs</h3>
+      <h3>How the kitchen runs</h3>
       <ul>
-        <li>Each lane runs on its own, as a background service. It keeps going when the head chef's session ends.</li>
-        <li>When a lane's conversation gets too long, a fresh robot takes over. It picks up from the lane's notes.</li>
-        <li>When the work is ready, the robot says so and stops. A script runs the tests and lands the work, with no model watching. If that fails, a fresh robot gets two tries to fix it.</li>
-        <li>A lane can run on a spare machine, in a locked box that sees only the files its brief names.</li>
-        <li>A watchdog checks every minute. It wakes the head chef only for something new: a stuck lane, a deploy, a machine low on memory, or a lane whose conversation grows too long.</li>
-        <li>Every night a cleanup runs on each machine. It deletes finished worktrees, saves abandoned ones as a patch, and deletes old screenshots that no review page shows.</li>
-        <li>One status command prints every active and recent lane in under 25 lines, flagging silent lanes as stalled, so the head chef checks progress in one turn.</li>
-        <li>For a new feature with open choices or outside references, one upfront planning lane uses <code>/best-effort</code> to research options before implementation lanes start.</li>
+        <li>Each lane runs on its own as a background service via <code>simmer lane</code>. It keeps going even when the head chef's session ends.</li>
+        <li>When a lane finishes, the head chef immediately fills the free slot from the ready queue so work never stalls.</li>
+        <li>When a lane's conversation hits the context ceiling, a fresh robot takes over from the lane's notes.</li>
+        <li>When code is ready, the robot stops. A script runs the gates and lands the work with no model watching. If that fails, a lighter fix robot gets two tries.</li>
+        <li>A lane can run on a spare build box, inside a locked container that sees only the files its brief names.</li>
+        <li>A watchdog checks every minute and wakes the head chef only for something new: a stuck lane, a deploy, low memory, or runaway context.</li>
+        <li>One status command prints every active and recent lane in under 25 lines, flagging silent lanes as stalled.</li>
+        <li>Every night a cleanup removes finished worktrees, saves abandoned ones as patches, and deletes unused screenshots.</li>
+        <li>Chat stays quiet: state updates and open calls go to the project map, and each turn ends with one or two sentences saying what now works in product words.</li>
       </ul>
     </div>
 
@@ -727,20 +475,19 @@ workflow. Keep what already works. Skip what we do not need.</pre>
     </div>
 
     <div class="nums">
-      <div class="num"><b>7</b><span>harnesses a lane can run on</span></div>
-      <div class="num"><b>30s</b><span>to read a report</span></div>
+      <div class="num"><b>8</b><span>harnesses a lane can run on</span></div>
       <div class="num"><b>0</b><span>lines of code it writes</span></div>
+      <div class="num"><b>1–2</b><span>sentences per chat turn</span></div>
     </div>
 
     <div class="uses">
       <div class="yes"><h3>Use it for</h3><ul>
-        <li><svg class="icon"><use href="#i-check"/></svg>Many streams at once</li>
-        <li><svg class="icon"><use href="#i-check"/></svg>Goals, not tasks</li>
-        <li><svg class="icon"><use href="#i-check"/></svg>Hours or days of work</li>
+        <li><svg class="icon"><use href="#i-check"/></svg>Every project you actively work on</li>
+        <li><svg class="icon"><use href="#i-check"/></svg>Small annoyances and big features alike</li>
+        <li><svg class="icon"><use href="#i-check"/></svg>Parallel streams over hours or days</li>
       </ul></div>
       <div class="no"><h3>Skip it when</h3><ul>
-        <li><svg class="icon"><use href="#i-x"/></svg>One menu: use /cook-epic</li>
-        <li><svg class="icon"><use href="#i-x"/></svg>One dish: use /cook-it</li>
+        <li><svg class="icon"><use href="#i-x"/></svg>One quick tweak in a repo you rarely touch: just ask an agent directly</li>
       </ul></div>
     </div>
     <div class="files">
@@ -749,12 +496,57 @@ workflow. Keep what already works. Skip what we do not need.</pre>
       <a href="files/skills/orchestrate/references/lane-rules-template.md"><svg class="icon"><use href="#i-file"/></svg>lane rules template</a>
       <a href="files/skills/orchestrate/references/routing-rules.md"><svg class="icon"><use href="#i-file"/></svg>routing rulebook</a>
       <a href="files/skills/orchestrate/references/review-brief.md"><svg class="icon"><use href="#i-file"/></svg>review brief</a>
-      <a href="files/skills/best-effort/SKILL.md"><svg class="icon"><use href="#i-file"/></svg>best-effort</a>
       <a href="files/skills/orchestrate/bin/lane"><svg class="icon"><use href="#i-terminal"/></svg>lane runner</a>
       <a href="files/skills/orchestrate/bin/watchdog"><svg class="icon"><use href="#i-terminal"/></svg>watchdog</a>
       <a href="files/skills/orchestrate/bin/lane-container"><svg class="icon"><use href="#i-terminal"/></svg>locked-box lane</a>
       <a href="files/skills/orchestrate/bin/lane-status"><svg class="icon"><use href="#i-terminal"/></svg>lane status</a>
       <a href="files/skills/orchestrate/bin/hygiene"><svg class="icon"><use href="#i-terminal"/></svg>nightly cleanup</a>
+    </div>
+  </div>
+</section>
+
+<!-- ================= LANE SKILLS ================= -->
+<section class="block" id="lane-skills">
+  <div class="kicker">Helper skills</div>
+  <h2>Loaded when a lane needs them</h2>
+  <p class="lede">I rarely run these by hand. The orchestrator attaches them to briefs or calls them automatically when the job calls for it.</p>
+  <div class="skills-grid">
+    <div class="skill-card sk-best">
+      <h3><svg class="icon"><use href="#i-search"/></svg>/best-effort</h3>
+      <div class="when">upfront research &amp; design</div>
+      <p>Overrides the agent's habit of grabbing the first familiar answer when you ask for a new feature with open choices.</p>
+      <ul>
+        <li>Checks proven practice, benchmarks, frontier work, and cross-domain ideas with primary sources.</li>
+        <li>Forces 3+ competing designs, a falsification search, and a pre-mortem before coding starts.</li>
+        <li>Used once on a planning lane, never on bounded bug fixes.</li>
+      </ul>
+      <div class="files"><a href="files/skills/best-effort/SKILL.md"><svg class="icon"><use href="#i-file"/></svg>best-effort/SKILL.md</a></div>
+    </div>
+    <div class="skill-card sk-design">
+      <h3><svg class="icon"><use href="#i-palette"/></svg>/working-on-design</h3>
+      <div class="when">UI, UX &amp; motion lanes</div>
+      <p>A thin router for interface work. It classifies the task and loads only the matching design layer instead of dumping every rule into context.</p>
+      <ul>
+        <li>Always-on floor: interactive states, WCAG AA contrast, keyboard nav, reduced motion, responsive layout.</li>
+        <li>Routes to the exact layer needed: control UX, design tokens, visual direction, motion, or charts.</li>
+        <li>Keeps existing design systems consistent instead of inventing one-off styles.</li>
+      </ul>
+      <div class="files"><a href="files/skills/working-on-design/SKILL.md"><svg class="icon"><use href="#i-file"/></svg>working-on-design/SKILL.md</a></div>
+    </div>
+    <div class="skill-card sk-council">
+      <h3><svg class="icon"><use href="#i-people"/></svg>/council</h3>
+      <div class="when">blocked reversible decisions</div>
+      <p>Stops work from stalling while you are away. Several frontier models from different vendors inspect the repo read-only and vote.</p>
+      <ul>
+        <li>Runs parallel read-only seats on the exact same brief, with no bias from the coordinator.</li>
+        <li>Orchestrator acts on the vote and logs the undo cost so you can veto it later.</li>
+        <li>Never overrides owner-only calls: money, outward-facing changes, your rules, or other people.</li>
+      </ul>
+      <div class="files">
+        <a href="files/skills/council/SKILL.md"><svg class="icon"><use href="#i-file"/></svg>SKILL.md</a>
+        <a href="files/skills/council/bin/council"><svg class="icon"><use href="#i-terminal"/></svg>bin/council</a>
+        <a href="files/skills/council/references/brief-template.md"><svg class="icon"><use href="#i-file"/></svg>brief template</a>
+      </div>
     </div>
   </div>
 </section>
@@ -853,12 +645,12 @@ workflow. Keep what already works. Skip what we do not need.</pre>
 </section>
 
 <!-- ================= PROJECT-MAP ================= -->
-<section class="piece p-map" id="project-map">
+<section class="piece p-map flip" id="project-map">
   <div class="art"><img src="img/projectmap.webp" width="1200" height="896" loading="lazy" alt="A robot on a step stool pins a card to a wall board with a winding road. Early flags are green with checks, a glowing pin marks the middle, later flags are grey."></div>
   <div>
     <h2>project-map</h2>
-    <p class="tag">the board on the wall · "where are we?"</p>
-    <p class="what">A helper agent draws one page per epic: how far each milestone is, what needs you, and proof of what works. It looks like this:</p>
+    <p class="tag">the board on the wall · the default report</p>
+    <p class="what">A helper agent draws one live page per project or stream: how far each milestone is, what needs your call, and proof of what works. Chat stays quiet because everything lives here:</p>
 
     <div class="mini" role="img" aria-label="Example of the page project-map draws: three milestones with their own progress bars (Setup done, Payments 64 percent, Beta 20 percent), one open question with clickable answers and a default, and a proof screenshot with a bar for the days it has left.">
       <div class="mbox">
@@ -886,9 +678,9 @@ workflow. Keep what already works. Skip what we do not need.</pre>
     </div>
 
     <div class="uses">
-      <div class="yes"><h3>Run it</h3><ul>
-        <li><svg class="icon"><use href="#i-moon"/></svg>Before a long run alone</li>
-        <li><svg class="icon"><use href="#i-flag"/></svg>After each milestone</li>
+      <div class="yes"><h3>Updates</h3><ul>
+        <li><svg class="icon"><use href="#i-flag"/></svg>After every lane changes state</li>
+        <li><svg class="icon"><use href="#i-moon"/></svg>Every 60 min while lanes run</li>
         <li><svg class="icon"><use href="#i-pin"/></svg>When you ask "where are we?"</li>
       </ul></div>
       <div class="no"><h3>Needs</h3><ul>
@@ -905,7 +697,7 @@ workflow. Keep what already works. Skip what we do not need.</pre>
 </section>
 
 <!-- ================= AGENTS.md ================= -->
-<section class="piece p-rules flip" id="agents-md">
+<section class="piece p-rules" id="agents-md">
   <div class="art"><img src="img/agents.webp" width="1200" height="896" loading="lazy" alt="Two robot chefs stand under a framed poster of kitchen rules drawn as icons: a check, a stop hand, a shield and a crossed-out clock."></div>
   <div>
     <h2>AGENTS.md</h2>
@@ -952,14 +744,14 @@ cp -f stack/agents/* ~/.claude/agents/
 cp -rf stack/tools/project-map ~/.agents/tools/
 cp -f stack/hooks/project-map-guard.sh ~/.agents/hooks/
 chmod +x ~/.agents/hooks/project-map-guard.sh
-<span class="c"># simmer, plus the /cook-it and /cook-epic skills (needs bun)</span>
+<span class="c"># simmer, the headless lane runner for /orchestrate (needs bun)</span>
 curl -fsSL https://raw.githubusercontent.com/Yiin/simmer/main/scripts/install.sh | bash
 <span class="c"># then edit stack/AGENTS.md and save it as ~/.claude/CLAUDE.md</span></pre>
   </div>
 
   <div class="needs">
     <a class="need" href="https://github.com/gastownhall/beads"><i style="background:var(--plan);color:var(--plan-ink)"><svg class="icon"><use href="#i-ticket"/></svg></i><span><span class="req">my pick</span><b>bd (beads)</b><small>Issue tracker. The skills call it. Your agent can swap in yours.</small></span></a>
-    <a class="need" href="https://github.com/Yiin/simmer"><i style="background:var(--epic);color:var(--epic-ink)"><svg class="icon"><use href="#i-pot"/></svg></i><span><span class="req">my pick</span><b>simmer + bun</b><small>Runs /cook-epic and headless /orchestrate lanes on Claude Code, Codex, omp, Gemini CLI, Kimi, OpenCode or Crush. Installs /cook-it too.</small></span></a>
+    <a class="need" href="https://github.com/Yiin/simmer"><i style="background:var(--cook);color:var(--cook-ink)"><svg class="icon"><use href="#i-pot"/></svg></i><span><span class="req">my pick</span><b>simmer + bun</b><small>Runs headless /orchestrate lanes on Claude Code, Codex, agy, omp, Gemini CLI, Kimi, OpenCode or Crush.</small></span></a>
     <a class="need" href="https://github.com/Yiin/pstack"><i style="background:var(--orch);color:var(--orch-ink)"><svg class="icon"><use href="#i-palette"/></svg></i><span><span class="req">optional</span><b>unslop</b><small>Writing rules for the map's words</small></span></a>
   </div>
   <div class="caption"><a href="files/">browse every file</a> · <a href="files/README.md">plain-text install notes</a></div>
@@ -977,24 +769,6 @@ curl -fsSL https://raw.githubusercontent.com/Yiin/simmer/main/scripts/install.sh
     var next=cur==='dark'?'light':'dark'; root.setAttribute('data-theme',next);
     try{localStorage.setItem('theme',next);}catch(e){}
   });
-
-  // cook-it dial: task size sets the needle and lights up the crew
-  var angles=[-55,0,55], needle=document.getElementById('needle');
-  var buttons=document.querySelectorAll('.seg button'), bots=document.querySelectorAll('#crew .bot');
-  function setLevel(l){
-    buttons.forEach(function(b){b.setAttribute('aria-pressed', String(+b.dataset.level===l));});
-    needle.style.transform='rotate('+angles[l]+'deg)';
-    bots.forEach(function(b){b.classList.toggle('off', +b.dataset.min>l);});
-  }
-  buttons.forEach(function(b){b.addEventListener('click',function(){setLevel(+b.dataset.level);});});
-  setLevel(1);
-
-  // deal the plan-epic cards when they scroll into view
-  var anim=document.querySelectorAll('.anim');
-  if('IntersectionObserver' in window){
-    var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('seen');io.unobserve(e.target);}});},{threshold:.4});
-    anim.forEach(function(a){io.observe(a);});
-  } else { anim.forEach(function(a){a.classList.add('seen');}); }
 
   // copy buttons: each names the block it copies in data-copy
   document.querySelectorAll('.copy[data-copy]').forEach(function(copy){

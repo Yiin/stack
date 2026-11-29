@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# council: put one decision brief to several frontier models in parallel, read-only.
+# Usage: council [--seat name:engine:model:effort]... [--with-answers RUN] [--timeout SECS] [--out DIR] BRIEF.md
+# Run it from the project root. Prints the run folder, then one line per seat.
+set -euo pipefail
+
+# Default seats: name:engine:model:effort. Engines: claude (claude -p), codex (codex exec).
+default_seats=(
+  opus:claude:claude-opus-5-5:high
+  fable:claude:claude-fable-5-1:high
+  astra:codex:gpt-6-astra:xhigh
+)
+
+# Tools a Claude seat may use. Anything else is denied in --print mode.
+claude_read_tools=(
+  Read Grep Glob WebSearch WebFetch
+  "Bash(git log:*)" "Bash(git show:*)" "Bash(git diff:*)" "Bash(git grep:*)" "Bash(git status:*)"
+  "Bash(bd show:*)" "Bash(bd list:*)" "Bash(bd memories:*)" "Bash(bd search:*)"
+  "Bash(rg:*)" "Bash(ls:*)"
+)
+
+here=$(dirname "$(readlink -f "$0")")
+seats=()
+answers=""
+timeout_secs=1800
+out=""
+brief=""
+
+die() { echo "council: $*" >&2; exit 1; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --seat) seats+=("${2:?--seat needs name:engine:model:effort}"); shift 2 ;;
+    --with-answers) answers="${2:?--with-answers needs a run folder}"; shift 2 ;;
+    --timeout) timeout_secs="${2:?--timeout needs seconds}"; shift 2 ;;
+    --out) out="${2:?--out needs a folder}"; shift 2 ;;
+    -h|--help) sed -n '2,4p' "$0" | sed 's/^# //'; exit 0 ;;
+    -*) die "unknown option $1" ;;
+    *) [ -z "$brief" ] || die "one brief only"; brief="$1"; shift ;;
+  esac
+done
+
+[ -n "$brief" ] || die "no brief given (see --help)"
+[ -f "$brief" ] || die "brief not found: $brief"
+[ ${#seats[@]} -gt 0 ] || seats=("${default_seats[@]}")
+if [ -z "$out" ]; then
+  out="${XDG_STATE_HOME:-$HOME/.local/state}/council/$(date +%Y%m%d-%H%M%S)-$(basename "${brief%.*}")"
+fi
+mkdir -p "$out"
+cp -f "$brief" "$out/brief.md"
+
+# Build the prompt every seat gets: seat instructions, the brief, and any earlier answers.
+prompt="$out/prompt.md"
+{
+  cat "$here/../references/seat-prompt.md"
+  printf '\n---\n\n'
+  cat "$brief"
+  if [ -n "$answers" ]; then
+    [ -d "$answers" ] || die "answers folder not found: $answers"
+    printf '\n---\n\n# Answers from the previous round\n\n'
+    printf 'Other seats answered this brief before. Read their reasons and evidence. Keep or change your vote, and say why.\n'
+    for f in "$answers"/*.md; do
+      case "$(basename "$f")" in brief.md|prompt.md) continue ;; esac
+      printf '\n## Seat %s\n\n' "$(basename "${f%.md}")"
+      cat "$f"
+    done
+  fi
+} > "$prompt"
+
+in_git=false
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  in_git=true
+  git status --porcelain > "$out/git-before.txt"
+fi
+
+run_seat() {
+  local name=$1 engine=$2 model=$3 effort=$4
+  case "$engine" in
+    claude)
+      timeout "$timeout_secs" claude -p --model "$model" --effort "$effort" \
+        --permission-mode default --allowedTools "${claude_read_tools[@]}" \
+        < "$prompt" > "$out/$name.md" 2> "$out/$name.log"
+      ;;
+    codex)
+      local codex_prefix=()
+      if [ -x "$HOME/.agents/tools/secret-scrub/codex-stream" ]; then
+        codex_prefix=("$HOME/.agents/tools/secret-scrub/codex-stream")
+      fi
+      "${codex_prefix[@]}" timeout "$timeout_secs" codex exec --skip-git-repo-check --ephemeral -s read-only \
+        -m "$model" -c model_reasoning_effort="$effort" -o /dev/stdout - \
+        < "$prompt" > "$out/$name.md" 2> "$out/$name.log"
+      ;;
+    *) echo "unknown engine $engine" > "$out/$name.log"; return 2 ;;
+  esac
+}
+
+pids=()
+names=()
+for seat in "${seats[@]}"; do
+  IFS=: read -r name engine model effort <<< "$seat"
+  [ -n "$name" ] && [ -n "$engine" ] && [ -n "$model" ] && [ -n "$effort" ] || die "bad seat '$seat', want name:engine:model:effort"
+  run_seat "$name" "$engine" "$model" "$effort" &
+  pids+=($!)
+  names+=("$name")
+done
+
+echo "$out"
+printf 'seat\tstatus\tpick\tconfidence\towner-only\n'
+for i in "${!pids[@]}"; do
+  name=${names[$i]}
+  status=ok
+  wait "${pids[$i]}" || status="failed($?)"
+  file="$out/$name.md"
+  if [ "$status" = ok ] && ! grep -q '^PICK:' "$file" 2>/dev/null; then status=no-vote; fi
+  if [ "$status" = ok ]; then
+    pick=$(grep -m1 '^PICK:' "$file" | sed 's/^PICK:[[:space:]]*//')
+    conf=$(grep -m1 '^CONFIDENCE:' "$file" | sed 's/^CONFIDENCE:[[:space:]]*//')
+    owner=$(grep -m1 '^OWNER-ONLY:' "$file" | sed 's/^OWNER-ONLY:[[:space:]]*//')
+  else
+    pick=- conf=- owner=-
+  fi
+  printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$status" "$pick" "$conf" "$owner"
+done
+
+if $in_git; then
+  git status --porcelain > "$out/git-after.txt"
+  if ! cmp -s "$out/git-before.txt" "$out/git-after.txt"; then
+    echo "council: WARNING: the working tree changed during the run. A seat or another agent wrote files:" >&2
+    diff "$out/git-before.txt" "$out/git-after.txt" | grep '^[<>]' >&2 || true
+  fi
+fi

@@ -90,7 +90,7 @@ Invoke `Skill(dataviz)` before writing any chart code, in any medium. Non-negoti
 
 ## Typical flows
 
-- `/cook-it <new feature UI>` → floor + frontend-design + (tokens lookup if starting from nothing) + STANDARDS.md when adding motion.
-- `/cook-it <dashboard page>` → floor + dataviz + tokens lookup (`--design-system`).
-- `/cook-it <drawer/sheet/swipe interaction>` → floor + apple-design + STANDARDS.md.
+- New feature UI → floor + frontend-design + (tokens lookup if starting from nothing) + STANDARDS.md when adding motion.
+- Dashboard page → floor + dataviz + tokens lookup (`--design-system`).
+- Drawer/sheet/swipe interaction → floor + apple-design + STANDARDS.md.
 - Reviewing UI changes → floor + review-animations bar for any motion in the diff.

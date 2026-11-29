@@ -148,9 +148,10 @@ Every lane result arrives as a notification. Handle each one the same way:
    - Append the lane's line to the routing ledger, with the `LANE <lane> usage ...` string as its cost, and rerun a failed lane one step up (section 4). With `--land-cmd`, read the "Land (bin/lane)" section at the end of the report: it says whether the work landed.
    - Decide every question inside your authority (section 8). Record each decision as a bd comment.
    - Start follow-up lanes for what must happen next.
+   - Refill the free slot. A finished lane frees capacity, so look for the next work before you end the turn: the project's ready list (`bd ready`, open P0 and P1 beads), follow-ups the lane filed, and items in the map's "Next". Start a lane for every item that no running lane owns, whose files no running lane owns, and that waits on no owner decision. Memory on the coordinator's host is not a reason to stop: offload heavy jobs to build hosts or rentals, and when the local host runs low, start new lanes in container mode on a build box (`--host <build-host>`) or in remote mode, so the local host keeps only the small runner. Stop only at the harness's agent cap or a usage limit of the lane's engine. Keep a stale ready list honest: when it holds obsolete items, start a triage lane that closes them. Never end a turn with fewer lanes running than the ready, unblocked work allows.
    - Notice what is now ready to release.
    - Update the project map (section 7).
-   - Report to the owner (section 12), only if something changed that they would care about.
+   - End the turn with the feature line from section 12: what now works, in one or two sentences of product words.
 3. **Owner message mid-work:** act on it in the same turn. Record the owner's words verbatim on a bead. Change running lanes (message them, or stop and restart headless ones), and say what you changed.
 4. **Background events** (a shell exits, the watchdog restarts, a deploy watcher starts): handle them. Do not report them, unless the owner would care.
 5. **"live updates for artifact ... was stopped":** noise. The harness drops an artifact watch and wakes you for nothing. Stop that watch (`ArtifactComments`, action `watch`, `on: false`, the artifact URL), do not restart it, and end the turn with no report. Watches exist only because a main session published an artifact; see section 7 and section 12.
@@ -240,7 +241,15 @@ When you find a pattern that is specific to the project, add a rule to its lane 
 
 ## 12. Reporting to the owner
 
-The owner runs many projects with many sessions each. They read "what this session is about", skim "what I did", and act on "Do you need to act?" and "What is next". Every report uses this template:
+**The map is the default report.** Keep chat quiet and let the project map carry state:
+- Post no routine status updates in chat: no lane results, no "landed", no gate or review news, no "Working.".
+- End every turn with one or two sentences that say what now works, in product words. Name the feature, not the process. Examples: "Floors can now be clicked.", "The Stripe integration now works: test payments go through." No IDs, lane names, commits or tool names.
+- When no feature finished this turn, end with one line that names the feature in work: "Still building: bulk account import." Do not repeat the same line on every wake; when nothing changed since your last line, end with no text.
+- Every state change goes into the project map (section 7). Every decision that needs the owner goes into the map under "Needs you", with its default; the coordinator continues with the default.
+- Do not announce routine map updates in chat. Post the map link in chat only when the published artifact URL changed (for example after an account switch).
+- Still answer the owner's direct questions in chat, briefly.
+
+When you want full chat reports instead (or the owner asks for a summary), use this template. The owner runs many projects with many sessions each. They read "what this session is about", skim "what I did", and act on "Do you need to act?" and "What is next":
 
 ```
 <Verdict: one line. What changed for the owner since the last report.>
