@@ -7,7 +7,8 @@ Effort is the main cost/quality dial. Higher effort buys more thinking tokens, l
 ## Defaults and general rules
 
 - **Claude Opus 5.5:** default **medium** (Claude Code and apps). Medium already matches or beats the previous Opus high on many coding and knowledge tasks.
-- **Claude Sonnet 5.5:** default **medium** in Claude Code, **high** on the pure API. Its levels are recalibrated: do not carry over old settings.
+- **Claude Sonnet 5.5:** default **medium** in Claude Code, **high** on the pure API. Use for `*.fix*` agents and small or routine Claude lanes instead of Opus high.
+- **Gemini 4 Neon (`agy`):** default **`gemini-4-neon-high`** for `agy` lanes, including `guardrail-impl`. Measured data: `neon-high` hit 73% pass at 7.6M cache-read vs `gemini-4-carbon-high` 57% pass at 11.5M cache-read. Do not default `agy` lanes to `carbon-high`.
 - **GPT-6 Astra / GPT-6.1 Sol:** default usually **medium**. Levels: low, medium, high, xhigh, max (Astra has no "none").
 - **DeepSeek V4.1 Flash-1017:** continuous 1-100 (API aliases: low ≈ 50, high ≈ 75, max = 100). Default often high. Settings of 25-50 cut tokens with little quality loss on many tasks.
 - Escalate only when the lower level fails twice or the cost of failure is high. Prefer xhigh over max for long agentic coding: max often overthinks on pure coding.
@@ -20,8 +21,9 @@ Effort is the main cost/quality dial. Higher effort buys more thinking tokens, l
 | **Research** | Sonnet 5.5 **medium** or **high** | Gemini 4 Argon (medium/high); DeepSeek **low-high** (50-75) for volume | Conflicting sources, long documents, or deep synthesis: Opus medium/high or Astra high. |
 | **Planning** | Opus 5.5 **medium** or **high** | Astra **medium/high**; Sonnet **high** for scoped plans | High ambiguity, multi-constraint tradeoffs, or architecture decisions: Opus high/xhigh or Astra high/xhigh. |
 | **Graphics / taste** | Opus 5.5 **medium** or **high** | Astra **medium/high** | Visual hierarchy, 3D, web design, or judging looks: start at high. Max is rarely needed. |
-| **Implementation, complex / multi-system** | Opus 5.5 **medium**, then **high** | Sonnet 5.5 **high** | Multi-file, concurrency, migrations, or merge-critical: high or xhigh. Max only after high fails. |
-| **Implementation, standard / basic** | Sonnet 5.5 **medium** | DeepSeek **low-medium** (25-50); Sonnet **low** for pure mechanical work | Clear acceptance criteria and tests exist. Go to high only if medium misses edge cases. |
+| **Implementation, complex / multi-system** | Opus 5.5 **medium**, then **high** | `agy` `gemini-4-neon-high` (including `guardrail-impl`); Sonnet 5.5 **high** | Multi-file, concurrency, migrations, or merge-critical: high or xhigh. Max only after high fails. |
+| **Implementation, standard / basic** | `agy` `gemini-4-neon-high` or Sonnet 5.5 **medium** | DeepSeek **low-medium** (25-50); Sonnet **low** for pure mechanical work | Clear acceptance criteria and tests exist. Go to high only if medium misses edge cases. |
+| **Fix agents (`*.fix*`) and small/routine lanes** | `claude-sonnet-5-5` (medium/high) or `agy` `gemini-4-neon-high` | Opus 5.5 **medium** | `bin/lane` defaults `--fix-model` to `claude-sonnet-5-5` (Claude) and `gemini-4-neon-high` (`agy`). Escalate only if round 1 fails on a deep issue. |
 | **Testing and reviewing** | Opus 5.5 **medium** or **high** | Sonnet 5.5 **medium/high**; DeepSeek **high** for a cheap high-recall pass | Security-sensitive, high-stakes, or maximum precision: Opus high/xhigh. Astra high for high-precision review passes. |
 
 ## Effort cheat-sheet
@@ -40,5 +42,7 @@ Effort is the main cost/quality dial. Higher effort buys more thinking tokens, l
 2. Start at the recommended model at medium, or low for purely mechanical work.
 3. When a lane reports incomplete results, repeats tool failures, or fails verification: raise effort one level, or switch model.
 4. Cap max. Xhigh and max need a stated reason or an earlier failure.
-5. For many mid-tier lanes, prefer Sonnet or DeepSeek at higher effort over Opus at low.
-6. Track cost per successful lane, and adjust routing from the project's real success rates.
+5. For many mid-tier lanes, fix agents (`*.fix*`), and small/routine tasks, prefer `claude-sonnet-5-5` or `claude-opus-5-5` medium (or `agy` `gemini-4-neon-high`) over Opus high or Carbon high.
+6. **Cap `agy` briefs at 1-2 closely related beads.** Bundling 2+ unrelated beads doubled the failure rate on `agy`.
+7. **Route secret/env/accounts-protocol lanes off `agy`.** Files containing synthetic tokens, keys, or auth fixtures trip `agy`'s `secret-scrub` hook (exit 75). Route those lanes to Claude (or Codex for read-only work) instead of `agy`.
+8. Track cost per successful lane, and adjust routing from the project's real success rates.

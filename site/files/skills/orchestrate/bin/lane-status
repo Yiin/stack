@@ -1,0 +1,541 @@
+#!/usr/bin/env python3
+"""Compact coordinator status summary (<= 25 lines) for active and recent lanes.
+
+Usage:
+  lane-status [--project <name>] [--prefix <prefix>] [--out-dir <dir>] [--worktree-root <dir>]
+              [--since <ISO|30m|2h|1d>] [--recent <n>] [--stall-minutes <n>]
+              [--max-lines <n>]
+"""
+import argparse
+import datetime as dt
+import glob
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+def compact_num(v):
+    if v is None:
+        return "-"
+    if v >= 1e6:
+        return f"{v / 1e6:.1f}M" if v < 1e7 else f"{v / 1e6:.0f}M"
+    if v >= 1e3:
+        return f"{int(v / 1e3 + 0.5)}k"
+    return str(int(v))
+
+
+def fmt_age(seconds):
+    if seconds is None or seconds < 0:
+        return "?"
+    s = int(seconds)
+    if s < 60:
+        return f"{s}s"
+    m = s // 60
+    if m < 60:
+        return f"{m}m"
+    h = m // 60
+    rem_m = m % 60
+    if h < 24:
+        return f"{h}h{rem_m:02d}m" if rem_m else f"{h}h"
+    d = h // 24
+    rem_h = h % 24
+    return f"{d}d{rem_h}h" if rem_h else f"{d}d"
+
+
+def short_engine(harness, model, effort=""):
+    h = harness or "?"
+    m = model or ""
+    if m:
+        m = m.replace("gemini-4-", "")
+        m = m.replace("claude-", "")
+        m = m.replace("-5-5", "")
+        m = m.replace("-high", "-h").replace("-medium", "-m").replace("-low", "-l").replace("-xhigh", "-xh")
+        return f"{h}/{m}"
+    if effort:
+        return f"{h}/{effort}"
+    return h
+
+
+def parse_systemd_ts(ts_str):
+    if not ts_str or ts_str in ("n/a", "0", ""):
+        return None
+    # Typical format: "Sun 2026-11-29 01:23:29 UTC" or "2026-11-29 01:23:29 UTC"
+    parts = ts_str.strip().split()
+    if len(parts) >= 4:
+        date_s, time_s, tz_s = parts[1], parts[2], parts[3]
+    elif len(parts) == 3:
+        date_s, time_s, tz_s = parts[0], parts[1], parts[2]
+    else:
+        return None
+    try:
+        parsed = dt.datetime.strptime(f"{date_s} {time_s}", "%Y-%m-%d %H:%M:%S")
+        if tz_s == "UTC":
+            return parsed.replace(tzinfo=dt.timezone.utc).timestamp()
+        return parsed.timestamp()
+    except ValueError:
+        return None
+
+
+def parse_iso_ts(s):
+    if not s:
+        return None
+    try:
+        return dt.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def parse_since(spec, now):
+    if not spec:
+        return None
+    m = re.match(r"^(\d+)([smhd])$", spec.strip().lower())
+    if m:
+        val = int(m.group(1))
+        unit = {"s": 1, "m": 60, "h": 3600, "d": 86400}[m.group(2)]
+        return now - val * unit
+    ts = parse_iso_ts(spec.strip())
+    if ts is not None:
+        return ts
+    try:
+        return float(spec)
+    except ValueError:
+        raise SystemExit(f"lane-status: invalid --since value: {spec}")
+
+
+def resolve_out_dir(project, explicit):
+    if explicit:
+        return Path(explicit).expanduser()
+    candidates = [
+        Path.home() / ".local/state/orchestrate" / project / "lanes",
+        Path.home() / ".local/state/orchestrate/lanes" / project,
+    ]
+    for c in candidates:
+        if c.is_dir():
+            return c
+    return candidates[0]
+
+
+def resolve_wt_root(project, explicit):
+    if explicit:
+        return Path(explicit).expanduser()
+    base = Path(os.environ.get("ORCHESTRATE_WT_ROOT", Path.home() / ".local/share/agent-worktrees")).expanduser()
+    return base / project
+
+
+def query_units():
+    """Return list of dicts for active runner-* and lane-* user systemd units."""
+    try:
+        res = subprocess.run(
+            [
+                "systemctl", "--user", "show", "runner-*", "lane-*",
+                "--property=Id,ActiveState,SubState,ActiveEnterTimestamp,ExecStart",
+                "--no-pager",
+            ],
+            capture_output=True, text=True, timeout=5,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return []
+    if res.returncode != 0 and not res.stdout.strip():
+        return []
+    units = []
+    cur = {}
+    for line in res.stdout.splitlines():
+        if not line.strip():
+            if cur.get("Id"):
+                units.append(cur)
+            cur = {}
+            continue
+        if "=" in line:
+            k, v = line.split("=", 1)
+            cur[k] = v
+    if cur.get("Id"):
+        units.append(cur)
+    return [u for u in units if u.get("ActiveState") in ("active", "activating", "reloading")]
+
+
+def parse_exec_flags(exec_str):
+    """Extract --harness, --model, --effort, --out-dir, --worktree from ExecStart string."""
+    info = {}
+    if not exec_str:
+        return info
+    # Extract argv[]=... up to ' ; ignore_errors'
+    m = re.search(r"argv\[\]=(.+?)(?:\s*;\s*ignore_errors|\s*\})", exec_str)
+    cmd = m.group(1) if m else exec_str
+    # Unwrap bash -lc "..." if present
+    inner = re.search(r'bash\s+-lc\s+"(.+)"\s*$', cmd)
+    if inner:
+        cmd = inner.group(1).replace('\\"', '"')
+    try:
+        toks = shlex.split(cmd)
+    except ValueError:
+        toks = cmd.split()
+    for i, t in enumerate(toks):
+        if t in ("--harness", "--model", "--effort", "--out-dir", "--worktree", "--out") and i + 1 < len(toks):
+            info[t[2:]] = toks[i + 1]
+    return info
+
+
+def path_matches_dir(path_str, target_dir):
+    if not path_str:
+        return False
+    try:
+        p = Path(path_str).expanduser().resolve()
+        t = target_dir.resolve()
+        return p == t or t in p.parents
+    except OSError:
+        return str(target_dir) in path_str
+
+
+def load_usage(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def latest_activity_ts(out_dir, lane, usage_data):
+    candidates = []
+    if usage_data and usage_data.get("updatedAt"):
+        ts = parse_iso_ts(usage_data["updatedAt"])
+        if ts:
+            candidates.append(ts)
+    patterns = [
+        f"{lane}.usage.json",
+        f"{lane}.log",
+        f"{lane}.runner.out",
+        f"{lane}.land-*.out",
+        f"{lane}.fix*.usage.json",
+        f"{lane}.fix*.log",
+    ]
+    for pat in patterns:
+        for p in glob.glob(str(out_dir / pat)):
+            try:
+                st = os.stat(p)
+                if st.st_size > 0 or pat.endswith(".usage.json"):
+                    candidates.append(st.st_mtime)
+            except OSError:
+                pass
+    return max(candidates) if candidates else None
+
+
+def find_worktree(lane, project, wt_root, exec_wt=None, out_dir=None):
+    if exec_wt and Path(exec_wt).is_dir():
+        return Path(exec_wt)
+    if not wt_root.is_dir():
+        return None
+    # Strip common prefixes like "app-" and retry suffixes like "1b" -> "1"
+    stems = [lane]
+    if "-" in lane:
+        stems.append(lane.split("-", 1)[1])
+    expanded = []
+    for s in stems:
+        expanded.append(s)
+        m = re.match(r"^(.+\d)[a-z]$", s)
+        if m:
+            expanded.append(m.group(1))
+    seen = set()
+    for s in expanded:
+        if s in seen:
+            continue
+        seen.add(s)
+        cand = wt_root / s
+        if cand.is_dir():
+            return cand
+    # Fallback: check brief for worktree path
+    if out_dir:
+        brief = out_dir / f"{lane}.brief.md"
+        if brief.is_file():
+            try:
+                head = brief.read_text(encoding="utf-8", errors="replace")[:4000]
+                m = re.search(r"worktree[:\s]+([/~][^\s,)]+)", head, re.I)
+                if m:
+                    p = Path(m.group(1)).expanduser()
+                    if p.is_dir():
+                        return p
+            except OSError:
+                pass
+    return None
+
+
+def dirty_count(wt_path):
+    if not wt_path or not wt_path.is_dir():
+        return None
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(wt_path), "status", "--porcelain"],
+            capture_output=True, text=True, timeout=2,
+        )
+        if res.returncode != 0:
+            return None
+        lines = [l for l in res.stdout.splitlines() if l.strip()]
+        return len(lines)
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return None
+
+
+def parse_finished_lane(out_dir, lane):
+    runner_out = out_dir / f"{lane}.runner.out"
+    last_md = out_dir / f"{lane}.last.md"
+    usage_path = out_dir / f"{lane}.usage.json"
+
+    exit_code = None
+    land_word = None
+    outcome = "?"
+    mtime = 0.0
+
+    if runner_out.is_file():
+        try:
+            mtime = max(mtime, runner_out.stat().st_mtime)
+            text = runner_out.read_text(encoding="utf-8", errors="replace")
+            m = re.search(rf"^LANE {re.escape(lane)} exit (\d+)", text, re.M)
+            if m:
+                exit_code = int(m.group(1))
+            lm = list(re.finditer(r"LAND-RESULT\s+(\S+)", text))
+            if lm:
+                land_word = lm[-1].group(1)
+            else:
+                am = list(re.finditer(r"land attempt \d+: exit \d+ (\S+)", text))
+                if am:
+                    land_word = am[-1].group(1)
+        except OSError:
+            pass
+
+    if last_md.is_file():
+        try:
+            mtime = max(mtime, last_md.stat().st_mtime)
+            tail = last_md.read_text(encoding="utf-8", errors="replace")[-4000:]
+            if not land_word:
+                rm = re.search(r"^Result:\s+(\S+)\s+\(exit\s+(\d+)\)", tail, re.M)
+                if rm:
+                    land_word = rm.group(1)
+                elif "Not run: the report has no READY-TO-LAND" in tail:
+                    land_word = "no-ready"
+        except OSError:
+            pass
+
+    usage = load_usage(usage_path) if usage_path.is_file() else None
+    if usage_path.is_file():
+        try:
+            mtime = max(mtime, usage_path.stat().st_mtime)
+        except OSError:
+            pass
+
+    if exit_code is not None:
+        if exit_code == 0:
+            outcome = "pass"
+        elif exit_code == 6:
+            outcome = "no-ready"
+        elif exit_code == 7:
+            outcome = "revoked"
+        elif exit_code == 75:
+            outcome = "scrub"
+        elif exit_code == 124:
+            outcome = "timeout"
+        elif exit_code == 125:
+            outcome = "watchdog"
+        else:
+            outcome = "fail"
+    elif land_word == "landed":
+        outcome = "pass"
+    elif land_word:
+        outcome = "fail"
+
+    return {
+        "lane": lane,
+        "mtime": mtime,
+        "exit": exit_code,
+        "outcome": outcome,
+        "land": land_word or "-",
+        "usage": usage,
+    }
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Compact coordinator status for active and recent lanes.")
+    ap.add_argument("--project", default=os.environ.get("ORCHESTRATE_PROJECT") or Path.cwd().name)
+    ap.add_argument("--prefix", default=None, help="Optional lane name prefix filter (e.g. app-)")
+    ap.add_argument("--out-dir", default=None)
+    ap.add_argument("--worktree-root", default=None)
+    ap.add_argument("--since", default=None, help="Filter recent exited lanes (e.g. 60m, 2h, 1d, or ISO timestamp)")
+    ap.add_argument("--recent", type=int, default=8, help="Max recently exited lanes to show (default 8)")
+    ap.add_argument("--stall-minutes", type=int, default=30, help="Flag silent active lanes after N min (default 30)")
+    ap.add_argument("--max-lines", type=int, default=25, help="Hard output line budget (default 25)")
+    args = ap.parse_args(argv)
+
+    now = float(os.environ.get("LANE_STATUS_NOW", time.time()))
+    since_ts = parse_since(args.since, now)
+    out_dir = resolve_out_dir(args.project, args.out_dir)
+    wt_root = resolve_wt_root(args.project, args.worktree_root)
+
+    units = query_units()
+    runner_units = {}
+    lane_units = {}
+    for u in units:
+        uid = u["Id"]
+        name = uid[:-8] if uid.endswith(".service") else uid
+        flags = parse_exec_flags(u.get("ExecStart", ""))
+        u["_flags"] = flags
+        if name.startswith("runner-"):
+            lane_name = name[len("runner-"):]
+            runner_units[lane_name] = u
+        elif name.startswith("lane-"):
+            sub = name[len("lane-"):]
+            lane_units[sub] = u
+
+    # Determine which active lanes belong to this project
+    active_lanes = []
+    seen_lanes = set()
+    all_runner_names = sorted(runner_units.keys())
+    for lane_name in all_runner_names:
+        u = runner_units[lane_name]
+        f = u["_flags"]
+        belongs = (
+            path_matches_dir(f.get("out-dir"), out_dir)
+            or path_matches_dir(f.get("worktree"), wt_root)
+            or (args.prefix and lane_name.startswith(args.prefix))
+        )
+        if not belongs:
+            continue
+        seen_lanes.add(lane_name)
+        active_lanes.append((lane_name, u))
+
+    # Also include standalone lane-* units (no runner-* wrapper) matching this project
+    for sub, u in sorted(lane_units.items()):
+        base = re.sub(r"(-land|\.fix\d+)$", "", sub)
+        if base in seen_lanes:
+            continue
+        f = u["_flags"]
+        belongs = (
+            path_matches_dir(f.get("out"), out_dir)
+            or path_matches_dir(f.get("worktree"), wt_root)
+            or (args.prefix and base.startswith(args.prefix))
+        )
+        if not belongs:
+            continue
+        seen_lanes.add(base)
+        active_lanes.append((base, u))
+
+    active_rows = []
+    phase_counts = {"agent": 0, "land": 0, "fix": 0}
+    stalled_count = 0
+
+    for lane_name, u in active_lanes:
+        # Determine phase from active child lane-* units
+        phase = "runner"
+        active_usage_file = out_dir / f"{lane_name}.usage.json"
+        if f"{lane_name}-land" in lane_units:
+            phase = "land"
+            phase_counts["land"] += 1
+        else:
+            fix_match = [k for k in lane_units if re.match(rf"^{re.escape(lane_name)}\.fix\d+$", k)]
+            if fix_match:
+                fix_key = sorted(fix_match)[-1]
+                phase = fix_key.split(".")[-1]
+                phase_counts["fix"] += 1
+                cand_u = out_dir / f"{fix_key}.usage.json"
+                if cand_u.is_file():
+                    active_usage_file = cand_u
+            elif lane_name in lane_units or u["Id"].startswith("lane-"):
+                phase = "agent"
+                phase_counts["agent"] += 1
+            else:
+                phase_counts["agent"] += 1
+
+        usage = load_usage(active_usage_file) if active_usage_file.is_file() else None
+        f = u["_flags"]
+        harness = (usage or {}).get("harness") or f.get("harness") or "?"
+        model = (usage or {}).get("model") or f.get("model") or ""
+        effort = f.get("effort") or ""
+        eng = short_engine(harness, model, effort)
+
+        start_ts = parse_systemd_ts(u.get("ActiveEnterTimestamp", ""))
+        elapsed = fmt_age(now - start_ts) if start_ts else "?"
+
+        turns = (usage or {}).get("turns")
+        peak = (usage or {}).get("peakContext")
+        relays = (usage or {}).get("relays", 0)
+        t_str = f"t={turns}" if turns is not None else "t=-"
+        pk_str = f"pk={compact_num(peak)}" if peak is not None else "pk=-"
+        r_str = f" r={relays}" if relays else ""
+
+        act_ts = latest_activity_ts(out_dir, lane_name, usage)
+        if act_ts is None and start_ts is not None:
+            act_ts = start_ts
+        idle_s = (now - act_ts) if act_ts is not None else None
+        stalled = idle_s is not None and idle_s > args.stall_minutes * 60
+        if stalled:
+            stalled_count += 1
+        upd_str = f"upd={fmt_age(idle_s)}" + (" STALLED?" if stalled else "")
+
+        active_rows.append(
+            f"  {lane_name:<18} {elapsed:>5} {phase:<5} {eng:<16} {t_str:<5} {pk_str:<7}{r_str} {upd_str}"
+        )
+
+    # Recently exited lanes from out_dir
+    recent_candidates = {}
+    if out_dir.is_dir():
+        for ext in (".runner.out", ".last.md"):
+            for p in out_dir.glob(f"*{ext}"):
+                lname = p.name[:-len(ext)]
+                # Skip fix sub-reports
+                if re.search(r"\.fix\d+$", lname):
+                    continue
+                if lname in seen_lanes:
+                    continue
+                try:
+                    st = p.stat()
+                except OSError:
+                    continue
+                if ext == ".runner.out" and st.st_size == 0:
+                    continue
+                if lname not in recent_candidates or st.st_mtime > recent_candidates[lname]:
+                    recent_candidates[lname] = st.st_mtime
+
+    sorted_recent = sorted(recent_candidates.items(), key=lambda kv: kv[1], reverse=True)
+    recent_rows = []
+    for lname, mtime in sorted_recent:
+        if since_ts is not None and mtime < since_ts:
+            continue
+        if len(recent_rows) >= args.recent:
+            break
+        info = parse_finished_lane(out_dir, lname)
+        age = fmt_age(now - info["mtime"]) if info["mtime"] else "?"
+        ex = f"exit={info['exit']}" if info["exit"] is not None else "exit=?"
+        wt = find_worktree(lname, args.project, wt_root, out_dir=out_dir)
+        wt_str = ""
+        if wt is not None:
+            dc = dirty_count(wt)
+            wt_str = f" dirty={dc}" if dc else " wt=clean"
+        u = info["usage"] or {}
+        u_str = f" pk={compact_num(u.get('peakContext'))}" if u.get("peakContext") else ""
+        recent_rows.append(
+            f"  {lname:<18} {age:>5} {info['outcome']:<8} {ex:<7} land={info['land']:<11}{u_str}{wt_str}"
+        )
+
+    lines = [
+        f"[{args.project}] active={len(active_rows)} (agent={phase_counts['agent']} land={phase_counts['land']} fix={phase_counts['fix']}) stalled={stalled_count} recent={len(recent_rows)}"
+    ]
+    if active_rows:
+        lines.append("ACTIVE:")
+        lines.extend(active_rows)
+    if recent_rows:
+        lines.append("RECENT:")
+        lines.extend(recent_rows)
+
+    max_lines = max(5, args.max_lines)
+    if len(lines) > max_lines:
+        extra = len(lines) - (max_lines - 1)
+        lines = lines[: max_lines - 1] + [f"  ... (+{extra} more; pass --max-lines to expand)"]
+
+    print("\n".join(lines))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

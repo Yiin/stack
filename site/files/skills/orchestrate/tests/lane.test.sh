@@ -188,5 +188,72 @@ check "broken simmer: said why" yes "$(has "$work/L.stderr" 'no simmer')"
 
 check "bad retry pause refused" 2 "$(run_lane L -- --land-cmd true --land-retry-pause soon)"
 
+# Default --context-ceiling 160000 and --max-relays 8 for both claude and agy; 0 disables.
+harness=claude
+check "claude default ceiling and relays" 0 "$(run_lane L --)"
+check "claude gets default --context-ceiling 160000" yes "$(has "$work/fake/L.args" '--context-ceiling 160000 --max-relays 8')"
+check "claude ceiling 0 disables relays" 0 "$(run_lane L -- --context-ceiling 0)"
+check "claude ceiling 0 omits --context-ceiling" no "$(has "$work/fake/L.args" '--context-ceiling')"
+check "claude ceiling 0 omits --max-relays" no "$(has "$work/fake/L.args" '--max-relays')"
+
+harness=agy
+check "agy default ceiling and relays" 0 "$(run_lane L -- --model gemini-4-neon-high)"
+check "agy gets default --context-ceiling 160000" yes "$(has "$work/fake/L.args" '--context-ceiling 160000 --max-relays 8')"
+check "agy ceiling 0 disables relays" 0 "$(run_lane L -- --model gemini-4-neon-high --context-ceiling 0)"
+check "agy ceiling 0 omits --context-ceiling" no "$(has "$work/fake/L.args" '--context-ceiling')"
+
+# Other harnesses do not get default relays.
+harness=codex
+check "codex no default ceiling" 0 "$(run_lane L -- --effort high)"
+check "codex omits --context-ceiling" no "$(has "$work/fake/L.args" '--context-ceiling')"
+
+# --fix-model defaults to a lighter model for claude and agy, and can be overridden.
+harness=claude
+check "claude opus main -> sonnet fix default" 0 "$(run_lane L 'FAKE_REPORT=x\nREADY-TO-LAND' 'LAND_CODES=1 0' -- --model claude-opus-5-5 --effort high --land-cmd "bash $work/land.sh")"
+check "claude main uses opus" yes "$(has "$work/fake/L.args" '--model claude-opus-5-5 --effort high')"
+check "claude fix defaults to sonnet-5-5" yes "$(has "$work/fake/L.fix1.args" '--model claude-sonnet-5-5')"
+check "claude explicit --fix-model overrides default" 0 "$(run_lane L 'FAKE_REPORT=x\nREADY-TO-LAND' 'LAND_CODES=1 0' -- --model claude-opus-5-5 --fix-model claude-haiku-4-5 --land-cmd "bash $work/land.sh")"
+check "claude fix uses explicit --fix-model" yes "$(has "$work/fake/L.fix1.args" '--model claude-haiku-4-5')"
+
+harness=agy
+check "agy carbon main -> neon fix default" 0 "$(run_lane L 'FAKE_REPORT=x\nREADY-TO-LAND' 'LAND_CODES=1 0' -- --model gemini-4-carbon-high --land-cmd "bash $work/land.sh")"
+check "agy main uses carbon" yes "$(has "$work/fake/L.args" '--model gemini-4-carbon-high')"
+check "agy fix defaults to neon-high" yes "$(has "$work/fake/L.fix1.args" '--model gemini-4-neon-high')"
+check "agy explicit --fix-model overrides default" 0 "$(run_lane L 'FAKE_REPORT=x\nREADY-TO-LAND' 'LAND_CODES=1 0' -- --model gemini-4-carbon-high --fix-model gemini-4-neon-medium --land-cmd "bash $work/land.sh")"
+check "agy fix uses explicit --fix-model" yes "$(has "$work/fake/L.fix1.args" '--model gemini-4-neon-medium')"
+
+# Fast local pre-land check: dirty worktree fails fast before invoking --land-cmd.
+harness=claude
+echo "untracked" > "$work/wt/dirty.txt"
+check "dirty pre-land fails fast" 1 "$(run_lane L 'FAKE_REPORT=x\nREADY-TO-LAND' 'FAKE_FIX_REPORT=still dirty\nREADY-TO-LAND' LAND_CODES=0 -- --land-cmd "bash $work/land.sh")"
+check "dirty pre-land never ran land.sh" 0 "$(attempts)"
+check "dirty pre-land summary names clean-tree" yes "$(has "$work/fake/L.fix1.brief-seen" 'working tree is dirty')"
+check "dirty with --skip-pre-land runs land.sh" 0 "$(run_lane L 'FAKE_REPORT=x\nREADY-TO-LAND' LAND_CODES=0 -- --skip-pre-land --land-cmd "bash $work/land.sh")"
+check "dirty with --skip-pre-land ran land.sh" 1 "$(attempts)"
+rm -f "$work/wt/dirty.txt"
+
+# Fast local pre-land check: scripts/guardrail-range.ts exit 1 fails fast before invoking --land-cmd.
+mkdir -p "$work/wt/scripts"
+cat > "$work/wt/scripts/guardrail-range.ts" <<'GS'
+console.error("guardrail-range: REFUSED: 1 commit(s) touch a guardrail path without \"guardrail:\"");
+process.exit(1);
+GS
+git -C "$work/wt" add scripts/guardrail-range.ts
+git -C "$work/wt" commit --quiet -m "touch guardrail without prefix"
+cat > "$work/bin/bun" <<'BUN'
+#!/usr/bin/env bash
+if [ "$1" = "scripts/guardrail-range.ts" ]; then
+  echo 'guardrail-range: REFUSED: 1 commit(s) touch a guardrail path without "guardrail:"' >&2
+  exit 1
+fi
+exit 0
+BUN
+chmod +x "$work/bin/bun"
+check "guardrail pre-land fails fast" 1 "$(run_lane L 'FAKE_REPORT=x\nREADY-TO-LAND' 'FAKE_FIX_REPORT=no fix\nREADY-TO-LAND' LAND_CODES=0 -- --land-cmd "bash $work/land.sh")"
+check "guardrail pre-land never ran land.sh" 0 "$(attempts)"
+check "guardrail pre-land summary names missing prefix" yes "$(has "$work/fake/L.fix1.brief-seen" 'missing guardrail: prefix')"
+rm -f "$work/bin/bun"
+git -C "$work/wt" reset --quiet --hard HEAD~1
+
 echo
 if [ "$failures" -eq 0 ]; then echo "all passed"; else echo "$failures failed"; exit 1; fi

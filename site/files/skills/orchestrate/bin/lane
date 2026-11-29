@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run one lane headless on any engine, through `simmer lane`.
 # Usage: lane <lane> <brief-file> --worktree <dir> --out-dir <dir> --harness <h> [--model <m>] [--effort <e>]
-#             [--host <ssh-host>] [--docker] [--keep-worktree] [--context-ceiling <tokens>] [--max-relays <n>]
+#             [--fix-model <m>] [--host <ssh-host>] [--docker] [--keep-worktree]
+#             [--context-ceiling <tokens>] [--max-relays <n>] [--skip-pre-land]
 #             [--land-cmd "<command>"] [--lane-log <file>] [--land-retry-pause <seconds>]
 # Writes <out-dir>/<lane>.last.md (final report), <out-dir>/<lane>.log and <out-dir>/<lane>.usage.json
 # (simmer's usage: tokens, turns, peak context, relays), then prints the exit code, a usage line for the
@@ -12,14 +13,19 @@
 # With a systemd user session, the lane runs as transient unit lane-<lane>, so a memory-pressure
 # reap of the caller's shells cannot kill it. Stop one with: systemctl --user stop lane-<lane>
 #
-# Opt-in efficiency flags (off by default; each keeps today's behaviour when left out):
+# Efficiency defaults and flags:
 # --context-ceiling <tokens> and --max-relays <n> go to `simmer lane`: when a turn's context passes the
-#   ceiling, the agent writes a handoff and a fresh agent continues from the brief and that handoff
-#   (Claude only; at most --max-relays relays, default 3).
+#   ceiling, the agent writes a handoff and a fresh agent continues from the brief and that handoff.
+#   Defaults for both claude and agy: --context-ceiling 160000 and --max-relays 8.
+#   Pass --context-ceiling 0 to explicitly disable relays.
+# --fix-model <model>: model for fix agents after a failed land. Defaults to a lighter model when omitted:
+#   claude-sonnet-5-5 for claude, gemini-4-neon-high for agy (other harnesses inherit --model).
 # --land-cmd "<command>": the agent ends its report with a line READY-TO-LAND instead of landing. The runner
-#   then runs the command in the worktree, with no model watching (unit lane-<lane>-land). The command follows
-#   the land contract: at most 30 lines on stdout, the last one `LAND-RESULT <word> <summary-file>`; exit
-#   0 landed, 1 a gate failed, 2 a rebase conflict, 3 infrastructure, 4 nothing to land.
+#   first runs a fast local pre-land check (dirty worktree, and scripts/guardrail-range.ts --strict when
+#   present; skip with --skip-pre-land), then runs the command in the worktree with no model watching
+#   (unit lane-<lane>-land). The command follows the land contract: at most 30 lines on stdout, the last one
+#   `LAND-RESULT <word> <summary-file>`; exit 0 landed, 1 a gate failed, 2 a rebase conflict, 3 infrastructure,
+#   4 nothing to land.
 #   0 and 4: done. 1 and 2: a fresh fix agent gets a short brief (the lane goal, the lane log path, the land
 #   summary, the branch's diff stat) and may fix, commit and say READY-TO-LAND again; at most 2 fix rounds.
 #   3: one retry after --land-retry-pause seconds (default 120). The land result goes at the end of
@@ -51,9 +57,11 @@
 # The body is one function, so bash parses it whole before it runs: editing this file cannot break running lanes.
 # Still replace it with a new file and `mv -f`, never edit it in place.
 main() {
-  lane="${1:?usage: lane <lane> <brief-file> --worktree <dir> --out-dir <dir> --harness <h> [--model <m>] [--effort <e>] [--host <ssh-host>]}"
+  lane="${1:?usage: lane <lane> <brief-file> --worktree <dir> --out-dir <dir> --harness <h> [--model <m>] [--effort <e>] [--fix-model <m>] [--host <ssh-host>]}"
   brief="${2:?brief file}"; shift 2
-  worktree=""; out_dir=""; host=""; keep_worktree=""; pass=(); land_cmd=""; lane_log=""; retry_pause=120
+  worktree=""; out_dir=""; host=""; keep_worktree=""; land_cmd=""; lane_log=""; retry_pause=120
+  harness=""; model=""; effort=""; fix_model=""; context_ceiling=""; max_relays=""; skip_pre_land=""
+  pass=(); fix_pass=(); agent_pass=()
   helper="$(dirname "$(readlink -f "$0")")/worktree"; box=""; box_docker=""; unit_wd=""
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -62,7 +70,13 @@ main() {
       --host) host="${2:?}"; shift 2 ;;
       --docker) box_docker=1; shift ;;
       --keep-worktree) keep_worktree=1; shift ;;
-      --harness|--model|--effort|--context-ceiling|--max-relays) pass+=("$1" "${2:?}"); shift 2 ;;
+      --harness) harness="${2:?}"; shift 2 ;;
+      --model) model="${2:?}"; shift 2 ;;
+      --effort) effort="${2:?}"; shift 2 ;;
+      --fix-model) fix_model="${2:?}"; shift 2 ;;
+      --context-ceiling) context_ceiling="${2:?}"; shift 2 ;;
+      --max-relays) max_relays="${2:?}"; shift 2 ;;
+      --skip-pre-land) skip_pre_land=1; shift ;;
       --land-cmd) land_cmd="${2:?}"; shift 2 ;;
       --lane-log) lane_log="${2:?}"; shift 2 ;;
       --land-retry-pause) retry_pause="${2:?}"; shift 2 ;;
@@ -73,6 +87,18 @@ main() {
   [ -n "$out_dir" ] || { echo "LANE $lane: --out-dir missing" >&2; exit 2; }
   [ -f "$brief" ] || { echo "LANE $lane: brief '$brief' missing" >&2; exit 2; }
   [[ "$retry_pause" =~ ^[0-9]+$ ]] || { echo "LANE $lane: --land-retry-pause must be whole seconds" >&2; exit 2; }
+  if [ -n "$context_ceiling" ] && ! [[ "$context_ceiling" =~ ^[0-9]+$ ]]; then
+    echo "LANE $lane: --context-ceiling must be a whole number (or 0 to disable)" >&2; exit 2
+  fi
+  if [ -n "$max_relays" ] && ! [[ "$max_relays" =~ ^[0-9]+$ ]]; then
+    echo "LANE $lane: --max-relays must be a whole number" >&2; exit 2
+  fi
+  # Default relays on for claude and agy unless explicitly disabled with --context-ceiling 0.
+  if [ "$harness" = claude ] || [ "$harness" = agy ]; then
+    [ -z "$context_ceiling" ] && context_ceiling=160000
+    [ "$context_ceiling" != 0 ] && [ -z "$max_relays" ] && max_relays=8
+  fi
+  build_pass_args
   mkdir -p "$out_dir"
   brief="$(readlink -f "$brief")"; out_dir="$(readlink -f "$out_dir")"
   report="$out_dir/$lane.last.md"; log="$out_dir/$lane.log"
@@ -105,9 +131,44 @@ main() {
   return "$rc"
 }
 
+# Builds pass (main agent) and fix_pass (fix agents after a failed land) simmer arguments.
+build_pass_args() {
+  local eff_fix_model eff_fix_effort relay_args=()
+  if [ -n "$context_ceiling" ] && [ "$context_ceiling" != 0 ]; then
+    relay_args+=(--context-ceiling "$context_ceiling")
+    [ -n "$max_relays" ] && relay_args+=(--max-relays "$max_relays")
+  elif [ -z "$context_ceiling" ] && [ -n "$max_relays" ]; then
+    relay_args+=(--max-relays "$max_relays")
+  fi
+  pass=()
+  [ -n "$harness" ] && pass+=(--harness "$harness")
+  [ -n "$model" ] && pass+=(--model "$model")
+  [ -n "$effort" ] && pass+=(--effort "$effort")
+  pass+=("${relay_args[@]}")
+
+  eff_fix_model="$model"
+  if [ -n "$fix_model" ]; then
+    eff_fix_model="$fix_model"
+  elif [ "$harness" = claude ]; then
+    eff_fix_model="claude-sonnet-5-5"
+  elif [ "$harness" = agy ]; then
+    eff_fix_model="gemini-4-neon-high"
+  fi
+  eff_fix_effort="$effort"
+  if [ "$harness" = agy ] && [[ "$eff_fix_model" =~ -(low|medium|high|xhigh)$ ]] && [ "$eff_fix_model" != "$model" ]; then
+    eff_fix_effort=""
+  fi
+  fix_pass=()
+  [ -n "$harness" ] && fix_pass+=(--harness "$harness")
+  [ -n "$eff_fix_model" ] && fix_pass+=(--model "$eff_fix_model")
+  [ -n "$eff_fix_effort" ] && fix_pass+=(--effort "$eff_fix_effort")
+  fix_pass+=("${relay_args[@]}")
+}
+
 # Runs one agent: `simmer lane <brief>` writing <out-dir>/<name>.last.md, .log and .usage.json. Returns its exit code.
 run_agent() {
-  local name="$1" agent_brief="$2"
+  local name="$1" agent_brief="$2" role="${3:-main}"
+  if [ "$role" = fix ]; then agent_pass=("${fix_pass[@]}"); else agent_pass=("${pass[@]}"); fi
   if [ -n "$box" ]; then box_agent "$name" "$agent_brief"
   elif [ -n "$host" ]; then remote_agent "$name" "$agent_brief"; else local_agent "$name" "$agent_brief"; fi
 }
@@ -116,7 +177,7 @@ local_agent() {
   local name="$1" agent_brief="$2" cmd
   cmd=(simmer lane "$agent_brief" --worktree "$worktree" --out "$out_dir/$name.last.md")
   [ -n "$usage_flag" ] && cmd+=(--usage-out "$out_dir/$name.usage.json")
-  cmd+=("${pass[@]}")
+  cmd+=("${agent_pass[@]}")
   in_unit "lane-$name" "$out_dir/$name.log" "" -- "${cmd[@]}"
 }
 
@@ -162,6 +223,54 @@ ready_to_land() {
   [ -f "$1" ] && sed 's/[`*_[:space:]]//g' "$1" | grep -qx 'READY-TO-LAND'
 }
 
+# Fast local sanity check before invoking --land-cmd: catches a dirty worktree or an unprefixed
+# guardrail commit right away so a fix agent resolves it in seconds instead of waiting in a land queue.
+# Returns 0 when clean/ok, 1 when it fails fast (writing $out with LAND-RESULT gate-failed <summary>).
+pre_land_check() {
+  local out="$1" attempt="$2" summary="$out_dir/$lane.preland-$attempt.summary.md"
+  local dirty trunk base g_out g_rc
+  [ -n "$skip_pre_land" ] && return 0
+  on_worktree git rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
+  dirty="$(on_worktree git status --porcelain 2>/dev/null)"
+  if [ -n "$dirty" ]; then
+    {
+      printf 'result: gate-failed\nexit: 1\ngate: pre-land-clean-tree\n\n'
+      printf 'Working tree has uncommitted or untracked files before landing. Commit or remove them before READY-TO-LAND:\n'
+      printf '%s\n' "$dirty" | head -n 40
+    } > "$summary"
+    {
+      printf '[pre-land] failed fast before running land command: working tree is dirty\n'
+      printf '%s\n' "$dirty" | head -n 20
+      printf 'LAND-RESULT gate-failed %s\n' "$summary"
+    } > "$out"
+    return 1
+  fi
+  if on_worktree test -f scripts/guardrail-range.ts && on_worktree env PATH="${rpath:-$PATH}" bash -c 'command -v bun >/dev/null 2>&1'; then
+    trunk="$(on_worktree git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)"
+    trunk="${trunk:-origin/main}"
+    base="$(on_worktree git merge-base "$trunk" HEAD 2>/dev/null)"
+    if [ -n "$base" ]; then
+      g_out="$(on_worktree env PATH="${rpath:-$PATH}" bun scripts/guardrail-range.ts "$base" HEAD --strict 2>&1)"
+      g_rc=$?
+      if [ "$g_rc" = 1 ]; then
+        {
+          printf 'result: gate-failed\nexit: 1\ngate: pre-land-guardrail-prefix\n\n'
+          printf 'One or more commits touch a guardrail path without the "guardrail:" prefix.\n'
+          printf 'Reword or amend the commit subject(s) to start with "guardrail:" before READY-TO-LAND:\n\n'
+          printf '%s\n' "$g_out" | head -n 40
+        } > "$summary"
+        {
+          printf '[pre-land] failed fast before running land command: missing guardrail: prefix\n'
+          printf '%s\n' "$g_out" | head -n 20
+          printf 'LAND-RESULT gate-failed %s\n' "$summary"
+        } > "$out"
+        return 1
+      fi
+    fi
+  fi
+  return 0
+}
+
 # Land loop: run the land command, start fix agents on gate failures and conflicts, retry infrastructure once.
 land_flow() {
   local attempt=0 fixes=0 retried=0 land_rc word summary out final notes=() box_conflict_fix=""
@@ -175,9 +284,15 @@ land_flow() {
   while :; do
     attempt=$((attempt + 1))
     out="$out_dir/$lane.land-$attempt.out"
-    echo "LANE $lane: running land command, attempt $attempt" >&2
-    run_land "$out" "$out_dir/$lane.land-$attempt.err" "$attempt"
-    land_rc=$?
+    if ! pre_land_check "$out" "$attempt"; then
+      : > "$out_dir/$lane.land-$attempt.err"
+      land_rc=1
+      echo "LANE $lane: pre-land check failed fast on attempt $attempt" >&2
+    else
+      echo "LANE $lane: running land command, attempt $attempt" >&2
+      run_land "$out" "$out_dir/$lane.land-$attempt.err" "$attempt"
+      land_rc=$?
+    fi
     word="$(grep '^LAND-RESULT ' "$out" 2>/dev/null | tail -n 1 | awk '{print $2}')"
     summary="$(grep '^LAND-RESULT ' "$out" 2>/dev/null | tail -n 1 | cut -d' ' -f3-)"
     notes+=("- Attempt $attempt: exit $land_rc, ${word:-no LAND-RESULT line}${summary:+, summary $summary}.")
@@ -192,7 +307,7 @@ land_flow() {
         echo "LANE $lane: fix agent $fixes of 2" >&2
         box_conflict_fix=""
         [ "$land_rc" = 2 ] && box_conflict_fix=1
-        run_agent "$lane.fix$fixes" "$out_dir/$lane.fix$fixes.brief.md"
+        run_agent "$lane.fix$fixes" "$out_dir/$lane.fix$fixes.brief.md" fix
         local fix_rc=$?
         notes+=("- Fix agent $fixes: exit $fix_rc. Its report: $out_dir/$lane.fix$fixes.last.md (below).")
         if [ "$fix_rc" != 0 ]; then final="$fix_rc"; break; fi
@@ -335,8 +450,7 @@ remote_setup() {
 # so the flag goes only to a simmer that lists it. A harness that simmer does not list stops the lane here,
 # before any agent starts.
 check_simmer() {
-  local help="$1" harness="" i
-  for ((i = 0; i < ${#pass[@]}; i += 2)); do [ "${pass[i]}" = --harness ] && harness="${pass[i + 1]}"; done
+  local help="$1"
   [ -n "$help" ] || { echo "LANE $lane: no simmer${host:+ on $host} (simmer lane --help failed)" >&2; exit 2; }
   usage_flag=""
   grep -q -- '--usage-out' <<< "$help" && usage_flag=1
@@ -381,7 +495,7 @@ remote_agent() {
   rsync -a "$agent_brief" "$host:$rbase.brief.md" || { echo "LANE $lane: could not copy the brief to $host" >&2; return 2; }
   [ -n "$usage_flag" ] && extra=(--usage-out "$rbase.usage.json")
   remote_unit "lane-$name" "$rbase" '"$@" > "$0".log 2>&1' \
-    simmer lane "$rbase.brief.md" --worktree "$worktree" --out "$rbase.last.md" "${extra[@]}" "${pass[@]}"
+    simmer lane "$rbase.brief.md" --worktree "$worktree" --out "$rbase.last.md" "${extra[@]}" "${agent_pass[@]}"
   rc=$?
   rsync -a "$host:$rbase.log" "$out_dir/$name.log" 2>/dev/null || echo "LANE $lane: could not copy the log back" >&2
   rsync -a "$host:$rbase.last.md" "$out_dir/$name.last.md" 2>/dev/null || echo "LANE $lane: no report on $host" >&2
@@ -410,7 +524,7 @@ pick_spark() {
 }
 
 box_setup() {
-  local name email harness="" i origin_head origin
+  local name email origin_head origin
   box=1
   [ -n "$worktree" ] && [ -d "$worktree" ] || { echo "LANE $lane: worktree '$worktree' missing" >&2; exit 2; }
   worktree="$(readlink -f "$worktree")"
@@ -446,7 +560,6 @@ box_setup() {
     git -C "$1" config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*"' _ "$bdir/repo" "$branch" "$name" "$email" \
     || { echo "LANE $lane: could not make the clone on $host" >&2; exit 2; }
   box_origin_head="$origin_head"
-  for ((i = 0; i < ${#pass[@]}; i += 2)); do [ "${pass[i]}" = --harness ] && harness="${pass[i + 1]}"; done
   trap box_cleanup EXIT
   box_creds "$harness" || exit 2
 }
@@ -592,7 +705,7 @@ box_agent() {
   remote_unit "lane-$name" "$rbase" '"$@" > "$0".log 2>&1' \
     python3 "$bdir/lane-container" run "$bdir/$name.spec" \
     simmer lane "/run/lane-out/$name.brief.md" --worktree "$box_worktree" --out "/run/lane-out/$name.last.md" \
-    ${usage_flag:+--usage-out "/run/lane-out/$name.usage.json"} "${pass[@]}"
+    ${usage_flag:+--usage-out "/run/lane-out/$name.usage.json"} "${agent_pass[@]}"
   rc=$?
   box_collect
   box_ff "$start" || { [ -n "$box_docker" ] && [ "$rc" = 0 ] && rc=3; }
