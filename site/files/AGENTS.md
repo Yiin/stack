@@ -64,12 +64,14 @@ For any prose that outlives the conversation — documentation, guides, PR descr
 
 ## Core Principles
 
-- Prefer clean, maintainable solutions over quick hacks. Flag any shortcuts with a plan to eliminate them.
-- Don't ask for manual inputs — execute what you can yourself, only ask when you can't procure or reach something.
-- Question vague requirements and propose alternatives when the requested approach has clear downsides.
-- Clarity over cleverness, simplicity over shortcuts, structure over sprawl.
-- Never add backwards compatibility unless explicitly asked. Just change the code.
-- Keep implementation simple — no confusing abstractions. Code should be obvious in what it does and why.
+- **Smallest complete change:** skip unasked features, options, and "for later" flexibility. Take the first option that fully works in this order: reuse an existing repo helper or pattern, use the standard library or platform feature, use an installed dependency, or write the minimal code needed.
+- **No speculative code:** avoid unasked abstractions, wrappers, or config knobs. Deletion beats addition. Never add backwards compatibility unless explicitly asked.
+- **Finish the full blast radius:** keep the design minimal, never the change. Update every caller, test, fixture, config, and export your change affects.
+- **Bug fixes:** grep every caller of the touched function before editing, then fix the root cause once in shared code.
+- **Shortcuts:** prefer clean, maintainable fixes. If a deliberate shortcut has a known limit, mark it in code as `shortcut: <limit>, <when to upgrade>`.
+- **Checks:** non-trivial new logic (a branch, loop, parser, money or security path, or new script) gets a small test or self-check.
+- **Never cut:** trust-boundary validation, error handling that prevents data loss, security, accessibility, or anything the user asked for.
+- **Act, do not stall:** execute what you can yourself. Ask for manual input only when you cannot reach or procure something. Question vague requirements and propose alternatives when the requested approach has clear downsides.
 
 ## Never Estimate Effort or Time
 
@@ -94,63 +96,19 @@ Before working with code or research in a domain area, **always invoke the relev
 
 ## Issue Tracking
 
-Projects use **bd** (beads) for issue tracking. Run `bd prime` for full workflow context.
+Projects track work in **bd** (beads) on the shared Dolt SQL server on `<vps>` at `<vps-tailnet-ip>:3306` (tailnet-only, live reads and writes, no push or pull).
 
-> **Architecture in one line:** Issues live in one shared Dolt SQL server on
-> `<vps>` at `<vps-tailnet-ip>:3306`, tailnet-only, one database per project.
-> Reads and writes are live. A write on one machine is readable on every other
-> machine at once. There is no push and no pull.
->
-> A project joins the server through two files: `.beads/metadata.json`
-> (`dolt_mode: server`, `dolt_database`, `project_id`, host, user) and
-> `.beads/config.yaml` (the `dolt:` host/port/user block). A project missing
-> those files falls back to embedded mode and syncs with nothing.
->
-> Server mode needs the tailnet. Offline means no `bd`.
-
-Run `bd dolt show` to see the database and mode of the current project. Check it
-before you trust `bd list`.
-
-Quick reference:
-
-```bash
-bd ready                # Find available work
-bd show <id>            # View issue details
-bd update <id> --claim  # Claim work
-bd close <id>           # Complete work
-bd prime                # Refresh Beads context
-```
-
-- Use `bd` for ALL task tracking — do NOT use TodoWrite, TaskCreate, or markdown TODO lists.
-- Use `bd remember` for persistent knowledge — do NOT use MEMORY.md files.
+- Use `bd` for all task tracking (never TodoWrite, TaskCreate, or markdown TODO lists) and `bd remember` for persistent knowledge (never `MEMORY.md`).
+- Run `bd dolt show` before trusting `bd list`, and use `bd prime` or the `beads` skill for CLI workflow.
 
 ## Tokens
 
-Centralized age-encrypted token store at `~/.config/tokens/tokens.env.age`, with the unlock key beside it. Never create a plaintext `tokens.env`. The `api-tokens` skill has the full workflow.
-
-- **Read a token:** `get-token KEY` (outputs raw value, no newline)
-- **Set a token:** `get-token --set KEY VALUE` (adds or updates)
-- **List tokens:** `get-token --list`
-- **Edit tokens:** `get-token --edit`
-- **Sync:** Syncthing folder `tokens` shares the store between all machines. `token-sync status|push|pull` is a manual rsync fallback for when Syncthing is down.
+API keys and bot tokens live in the age-encrypted store at `~/.config/tokens/tokens.env.age`. Read with `get-token KEY` and never create a plaintext `tokens.env`. Use the `api-tokens` skill for setting, editing, or syncing tokens.
 
 ## Local Dev Tools
 
-### caddy-local
-
-CLI/TUI for managing `.local` dev domains via Caddy reverse proxy.
-
-- **Command:** `caddy-local` (at `~/.local/bin/caddy-local`)
-- **Quick usage:** `caddy-local add myapp 3000` → proxies `myapp.local` to `:3000`
-- **DNS:** `*.local` resolves to `127.0.0.1` via dnsmasq (port 5354), routed by systemd-resolved. Config: `/etc/dnsmasq.d/local.conf`. Do NOT add `.local` entries to `/etc/hosts`.
-- **Details:** `~/.local/share/system-docs/dev-tools/caddy-local.md`, `~/.local/share/system-docs/network/dns.md`, system-management skill
-
-### dev-hosts
-
-Shared broker for heavy development and test jobs (test stacks, load tests, browser suites, builds), from every machine. It keeps the machine I work on usable: spare build boxes first, when no model is loaded on them and I have not reserved them, then my other machines, and the current machine always last. A small server with little memory sends its heavy jobs to the fleet and takes none.
-
-- **Before a job on another machine:** `dev-hosts pick` gives the hosts, and `dev-hosts lease` registers the job. Move the job when its lease is revoked. Never hard-code host names.
-- **systemd test containers:** never start a container that boots systemd with `--privileged`. It gets the host's `/dev/tty1`, starts a login prompt there, and kills my desktop session. Run it with `--cgroupns=private --tmpfs /run --tmpfs /run/lock --cap-add SYS_ADMIN`, and mask `getty.target` and `console-getty.service` in the image.
+- **caddy-local** (`~/.local/bin/caddy-local`): manages `.local` dev domains (`caddy-local add myapp 3000`). `*.local` resolves via dnsmasq (port 5354); never add `.local` entries to `/etc/hosts`.
+- **dev-hosts:** use the `use-dev-hosts` skill (`dev-hosts pick` and `dev-hosts lease`) for heavy dev or test jobs and never hard-code host names. Never start a systemd-booting container with `--privileged` (it grabs `/dev/tty1` and kills the desktop session); run it with `--cgroupns=private --tmpfs /run --tmpfs /run/lock --cap-add SYS_ADMIN` and mask `getty.target` and `console-getty.service` in the image.
 
 ## Git
 
@@ -158,27 +116,7 @@ Shared broker for heavy development and test jobs (test stacks, load tests, brow
 
 ## Non-Interactive Shell Commands
 
-**ALWAYS use non-interactive flags** with file operations to avoid hanging on confirmation prompts.
-
-Shell commands like `cp`, `mv`, and `rm` may be aliased to include `-i` (interactive) mode on some systems, causing the agent to hang indefinitely waiting for y/n input.
-
-**Use these forms instead:**
-```bash
-# Force overwrite without prompting
-cp -f source dest           # NOT: cp source dest
-mv -f source dest           # NOT: mv source dest
-rm -f file                  # NOT: rm file
-
-# For recursive operations
-rm -rf directory            # NOT: rm -r directory
-cp -rf source dest          # NOT: cp -r source dest
-```
-
-**Other commands that may prompt:**
-- `scp` - use `-o BatchMode=yes` for non-interactive
-- `ssh` - use `-o BatchMode=yes` to fail instead of prompting
-- `apt-get` - use `-y` flag
-- `brew` - use `HOMEBREW_NO_AUTO_UPDATE=1` env var
+Always pass non-interactive flags so aliased tools never hang on prompts: `cp -f`, `mv -f`, `rm -f`, `rm -rf`, `cp -rf`, `ssh -o BatchMode=yes`, `scp -o BatchMode=yes`, `apt-get -y`, and `HOMEBREW_NO_AUTO_UPDATE=1`.
 
 ## Safe Variables in Destructive Commands
 
@@ -197,11 +135,4 @@ Never wait with `until ! pgrep -f "<pattern>"`. The loop's own shell command lin
 
 ## Project Map
 
-The `project-map` agent draws one map per session or orchestration: `.project-map/<slug>/index.html` in the project. Several sessions can share a repo, so never draw a map for the whole repo. `.project-map/index.html` is a hub that links every map. Your map is the shared answer to "where are we?". It shows each milestone's progress, what needs me, and proof of what works.
-
-- Pick the slug once, at your first map run: the epic id, or a short kebab-case name of your work. Pass `map: <slug>` in every `project-map` prompt.
-- Before you work alone for a long stretch, start `project-map` in the background. If `~/.claude/agent-memory/project-map/MEMORY.md` has no `style:` line, run it in the foreground instead, so it can ask me.
-- After each milestone, run `project-map` again to update the map.
-- When I ask "where are we?", answer from `.project-map/<slug>/state.json` and your map. If the map is older than the last commit, update it first.
-- Do the map's suggested next step, unless I gave a different order.
-- When a choice needs me, send it to `project-map` with 2 to 4 options, a default, and what you will work on meanwhile. It goes in the map under "Needs you", as buttons I can click. Do not wait for my answer. Continue with the default. When I click, the answer lands in the map's database: the next map run reads it, or you read it with `db_list`. Then change course.
+For long solo stretches in a repo, track progress in `.project-map/<slug>/index.html` using the `project-map` agent (pick one `<slug>` per session and update after milestones; orchestrated sessions follow `orchestrate` section 7). If `~/.claude/agent-memory/project-map/MEMORY.md` has no `style:` line, run the first map pass in the foreground so it can ask me. When I ask "where are we?", answer from `.project-map/<slug>/state.json` after updating if stale. Send open owner choices to `project-map` with 2 to 4 options, a default, and what you will work on meanwhile; continue with the default, and change course when a clicked answer arrives via `db_list` or the next map run.

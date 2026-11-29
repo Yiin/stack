@@ -127,6 +127,7 @@ Use `references/brief-template.md`. A brief is complete enough that an agent wit
 
 - The shared "Rules for every lane" block lives once in the project lane rules (`references/lane-rules-template.md`). The brief points to it and does not repeat it. If the project's lane rules lack the block, copy it there before the next lane starts. Add any block `owner.md` says to paste into briefs for the lane's role.
 - "Read first" names the two or three doc sections the task needs, not whole design folders. Name only the skills the task needs.
+- **Initial planning with `best-effort`:** when a new capability or integration has open design choices or references external approaches (for example, "support X similarly to A and B"), run one upfront research and planning lane with `Skills: best-effort` to research those references and potentially better options before starting implementation lanes. Never attach `best-effort` to bounded bug fixes ("fix X"), mechanical work, or follow-up implementation lanes once the design is decided.
 - Waiting and gates: the rules block tells lanes to send command output to a file and read at most 30 lines plus the failures, and to wait inside one shell call. When you start a lane with `--land-cmd`, its brief says READY-TO-LAND instead of "land it yourself".
 
 - For a code-review lane, start from `references/review-brief.md`.

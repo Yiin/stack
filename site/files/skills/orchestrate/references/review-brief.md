@@ -23,7 +23,9 @@ Review this change before it lands.
 
 ## What to look for
 Assume the changes have issues, you need to prove they do not.
-Correctness bugs, security and auth holes, data loss or migration risks, race conditions, broken edge cases, wrong error handling, regressions to existing behavior, places where the change does not meet its goal, and missing tests for risky logic. Style nits only when they hide a real risk.
+Correctness bugs, security and auth holes, data loss or migration risks, race conditions, broken edge cases, wrong error handling, regressions to existing behavior, places where the change does not meet its goal, missing tests for risky logic, and needless complexity or unasked abstractions. Style nits only when they hide a real risk.
+- **Path parity:** if the change adds or modifies an entry point parallel to an existing one, open the untouched sibling path and check that every shared invariant, call, and cleanup still holds (or is deliberately excluded).
+- **UI changes (when touched):** audit against the project's own design docs, theme tokens, and surrounding screens, plus interactive, loading, empty, and error states, accessibility, and responsive layout.
 
 ## Output
 Write the review as your final message, in Markdown, in this shape:

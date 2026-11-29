@@ -60,4 +60,5 @@ The project-map subagent and its hook are Claude Code only.
 - `/orchestrate` keeps your engines and projects in `~/.agents/orchestrate/` (set
   `ORCHESTRATE_HOME` to move it). It asks you once and writes the file. Headless lanes run
   through simmer, so any harness simmer supports can run a lane.
+- `/best-effort` is included under `skills/best-effort/` for deep research and design comparison on non-trivial features or open choices. Both `/cook-it` and `/orchestrate` trigger it once during initial planning when warranted.
 - Optional: the `unslop` skill (https://github.com/Yiin/pstack) for the map's wording.
