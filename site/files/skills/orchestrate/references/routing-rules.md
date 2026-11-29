@@ -1,15 +1,16 @@
-# Routing rulebook with effort levels (Oct 2026)
+# Routing rulebook with effort levels (Nov 2026)
 
 The owner's reference for which model and effort run each kind of lane. It is the starting point, not a fixed law: the coordinator adjusts routing from lane results (SKILL.md section 4). `owner.md` maps these models to start commands and holds the adjustments.
 
-Effort is the main cost/quality dial. Higher effort buys more thinking tokens, longer latency, and better results on hard or ambiguous work, with strong diminishing returns. Prefer lower effort plus stronger verification (tests, acceptance criteria, owner check) over maxing effort.
+Prioritize efficient usage first: never spend a heavyweight model on tasks that a smaller or cheaper model handles reliably. Effort is the main cost/quality dial. Higher effort buys more thinking tokens, longer latency, and better results on hard or ambiguous work, with strong diminishing returns. Prefer lower effort plus stronger verification (tests, acceptance criteria, owner check) over maxing effort.
 
 ## Defaults and general rules
 
 - **Claude Opus 5.5:** default **medium** (Claude Code and apps). Medium already matches or beats the previous Opus high on many coding and knowledge tasks.
 - **Claude Sonnet 5.5:** default **medium** in Claude Code, **high** on the pure API. Use for `*.fix*` agents and small or routine Claude lanes instead of Opus high.
 - **Gemini 4 Neon (`agy`):** default **`gemini-4-neon-high`** for `agy` lanes, including `guardrail-impl`. Measured data: `neon-high` hit 73% pass at 7.6M cache-read vs `gemini-4-carbon-high` 57% pass at 11.5M cache-read. Do not default `agy` lanes to `carbon-high`.
-- **GPT-6 Astra / GPT-6.1 Sol:** default usually **medium**. Levels: low, medium, high, xhigh, max (Astra has no "none").
+- **GPT-6.2 Sol (`codex` default):** default **medium** or **high** (`--harness codex --model gpt-6.2-sol`). Fast, reliable default for well-scoped Codex implementation lanes and secret/env/accounts-protocol lanes routed off `agy`.
+- **GPT-6.2 Astra (`--harness codex --model gpt-6.2-astra`):** targeted option for **hard, clearly measurable problems** — adversarial security/correctness reviews, perf/bundle hillclimbing with a deterministic eval oracle, hard concurrency/sandbox proofs, or escalations when a smaller model stalls. Default **high** (escalate to **xhigh** only after high stalls). Do not use Astra for routine coding where Sol, Neon, or Sonnet succeed cleanly. Levels: low, medium, high, xhigh, max, ultra (no "none").
 - **DeepSeek V4.1 Flash-1017:** continuous 1-100 (API aliases: low ≈ 50, high ≈ 75, max = 100). Default often high. Settings of 25-50 cut tokens with little quality loss on many tasks.
 - Escalate only when the lower level fails twice or the cost of failure is high. Prefer xhigh over max for long agentic coding: max often overthinks on pure coding.
 
@@ -17,14 +18,14 @@ Effort is the main cost/quality dial. Higher effort buys more thinking tokens, l
 
 | Role | Primary model + effort | Value / alternative + effort | Escalate when |
 |------|------------------------|------------------------------|---------------|
-| **Orchestration** | Opus 5.5 **medium** (default) or **high** | Sonnet 5.5 **medium/high**; Astra **high** for the hardest long-horizon work | The task spans many systems, priorities are unclear, or medium failed. Use xhigh only for multi-hour autonomous runs. |
-| **Research** | Sonnet 5.5 **medium** or **high** | Gemini 4 Argon (medium/high); DeepSeek **low-high** (50-75) for volume | Conflicting sources, long documents, or deep synthesis: Opus medium/high or Astra high. |
-| **Planning** | Opus 5.5 **medium** or **high** | Astra **medium/high**; Sonnet **high** for scoped plans | High ambiguity, multi-constraint tradeoffs, or architecture decisions: Opus high/xhigh or Astra high/xhigh. |
-| **Graphics / taste** | Opus 5.5 **medium** or **high** | Astra **medium/high** | Visual hierarchy, 3D, web design, or judging looks: start at high. Max is rarely needed. |
-| **Implementation, complex / multi-system** | Opus 5.5 **medium**, then **high** | `agy` `gemini-4-neon-high` (including `guardrail-impl`); Sonnet 5.5 **high** | Multi-file, concurrency, migrations, or merge-critical: high or xhigh. Max only after high fails. |
-| **Implementation, standard / basic** | `agy` `gemini-4-neon-high` or Sonnet 5.5 **medium** | DeepSeek **low-medium** (25-50); Sonnet **low** for pure mechanical work | Clear acceptance criteria and tests exist. Go to high only if medium misses edge cases. |
-| **Fix agents (`*.fix*`) and small/routine lanes** | `claude-sonnet-5-5` (medium/high) or `agy` `gemini-4-neon-high` | Opus 5.5 **medium** | `bin/lane` defaults `--fix-model` to `claude-sonnet-5-5` (Claude) and `gemini-4-neon-high` (`agy`). Escalate only if round 1 fails on a deep issue. |
-| **Testing and reviewing** | Opus 5.5 **medium** or **high** | Sonnet 5.5 **medium/high**; DeepSeek **high** for a cheap high-recall pass | Security-sensitive, high-stakes, or maximum precision: Opus high/xhigh. Astra high for high-precision review passes. |
+| **Orchestration** | Opus 5.5 **medium** (default) or **high**; Gemini 4 Neon | Sonnet 5.5 **medium/high**; `gpt-6.2-astra` **high** only for extreme long-horizon work | The task spans many systems, priorities are unclear, or medium failed. Use xhigh only for multi-hour autonomous runs. |
+| **Research** | Sonnet 5.5 **medium** or **high** | Gemini 4 Argon (medium/high); DeepSeek **low-high** (50-75) for volume | Conflicting sources, long documents, or deep synthesis: Opus medium/high or `gpt-6.2-astra` high. |
+| **Planning** | Opus 5.5 **medium** or **high** | `gpt-6.2-sol` / `gpt-6.2-astra` **medium/high**; Sonnet **high** for scoped plans | High ambiguity, multi-constraint tradeoffs, or architecture decisions: Opus high/xhigh or `gpt-6.2-astra` high/xhigh. |
+| **Graphics / taste** | Opus 5.5 **medium** or **high** | Gemini 4 Neon **high**; `gpt-6.2-sol` **medium/high** | Visual hierarchy, 3D, web design, or judging looks: start at high. Max is rarely needed. |
+| **Implementation, complex / multi-system** | Opus 5.5 **medium**, then **high**; `gpt-6.2-sol` **high** | `agy` `gemini-4-neon-high` (including `guardrail-impl`); Sonnet 5.5 **high** | Hard perf/metric hillclimbing, deep concurrency/sandbox bugs, or after a smaller model stalls: `gpt-6.2-astra` **high** (with explicit eval oracle; add an unorthodox-hypothesis prompt if standard fixes stall). |
+| **Implementation, standard / basic** | `agy` `gemini-4-neon-high`, `gpt-6.2-sol` **medium/high**, or Sonnet 5.5 **medium** | DeepSeek **low-medium** (25-50); Sonnet **low** for pure mechanical work | Clear acceptance criteria and tests exist. Do not spend Astra or Opus high here. |
+| **Fix agents (`*.fix*`) and small/routine lanes** | `claude-sonnet-5-5` (medium/high), `agy` `gemini-4-neon-high`, or `gpt-6.2-sol` **high** | Opus 5.5 **medium** | `bin/lane` defaults `--fix-model` to `claude-sonnet-5-5` (Claude) and `gemini-4-neon-high` (`agy`). Escalate only if round 1 fails on a deep issue. |
+| **Testing and reviewing** | Opus 5.5 **medium/high** or `gpt-6.2-astra` **high** (adversarial/security) | Sonnet 5.5 / `gpt-6.2-sol` **medium/high**; DeepSeek **high** for a cheap high-recall pass | Security-sensitive, high-stakes, or cross-family adversarial reviews: `gpt-6.2-astra` **high** or Opus high/xhigh. |
 
 ## Effort cheat-sheet
 
@@ -44,5 +45,6 @@ Effort is the main cost/quality dial. Higher effort buys more thinking tokens, l
 4. Cap max. Xhigh and max need a stated reason or an earlier failure.
 5. For many mid-tier lanes, fix agents (`*.fix*`), and small/routine tasks, prefer `claude-sonnet-5-5` or `claude-opus-5-5` medium (or `agy` `gemini-4-neon-high`) over Opus high or Carbon high.
 6. **Cap `agy` briefs at 1-2 closely related beads.** Bundling 2+ unrelated beads doubled the failure rate on `agy`.
-7. **Route secret/env/accounts-protocol lanes off `agy`.** Files containing synthetic tokens, keys, or auth fixtures trip `agy`'s `secret-scrub` hook (exit 75). Route those lanes to Claude (or Codex for read-only work) instead of `agy`.
-8. Track cost per successful lane, and adjust routing from the project's real success rates.
+7. **Route secret/env/accounts-protocol lanes off `agy`.** Files containing synthetic tokens, keys, or auth fixtures trip `agy`'s `secret-scrub` hook (exit 75). Route those lanes to `gpt-6.2-sol` (or Claude) instead of `agy`.
+8. **Log exact model slugs and track cost per successful lane.** Record the actual model (`gpt-6.2-sol`, `gpt-6.2-astra`, `gemini-4-neon-high`, `claude-sonnet-5-5`, etc.) in `routing-ledger.tsv`, never a generic harness name, and adjust routing from real pass rate, time, and cost.
+9. **Occasional head-to-head calibration bakeoffs.** Periodically run the same non-trivial task (e.g. a read-only review, hard bug, or isolated feature where only the winner lands) across 2–3 models (e.g. `gpt-6.2-sol` vs `gpt-6.2-astra` vs `gemini-4-neon-high`), compare quality, wall-clock time, and token/dollar cost, log every entrant with a `bakeoff:` note in `routing-ledger.tsv`, and tighten routing rules from the evidence.
