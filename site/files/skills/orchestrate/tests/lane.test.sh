@@ -198,7 +198,7 @@ check "claude ceiling 0 omits --max-relays" no "$(has "$work/fake/L.args" '--max
 
 harness=agy
 check "agy default ceiling and relays" 0 "$(run_lane L -- --model gemini-4-neon-high)"
-check "agy gets default --context-ceiling 160000" yes "$(has "$work/fake/L.args" '--context-ceiling 160000 --max-relays 8')"
+check "agy gets default --context-ceiling 280000" yes "$(has "$work/fake/L.args" '--context-ceiling 280000 --max-relays 2')"
 check "agy ceiling 0 disables relays" 0 "$(run_lane L -- --model gemini-4-neon-high --context-ceiling 0)"
 check "agy ceiling 0 omits --context-ceiling" no "$(has "$work/fake/L.args" '--context-ceiling')"
 

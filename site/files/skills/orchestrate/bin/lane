@@ -16,7 +16,7 @@
 # Efficiency defaults and flags:
 # --context-ceiling <tokens> and --max-relays <n> go to `simmer lane`: when a turn's context passes the
 #   ceiling, the agent writes a handoff and a fresh agent continues from the brief and that handoff.
-#   Defaults for both claude and agy: --context-ceiling 160000 and --max-relays 8.
+#   Defaults: --context-ceiling 160000 and --max-relays 8 for claude, 280000 and 2 for agy.
 #   Pass --context-ceiling 0 to explicitly disable relays.
 # --fix-model <model>: model for fix agents after a failed land. Defaults to a lighter model when omitted:
 #   claude-sonnet-5-5 for claude, gemini-4-neon-high for agy (other harnesses inherit --model).
@@ -94,9 +94,13 @@ main() {
     echo "LANE $lane: --max-relays must be a whole number" >&2; exit 2
   fi
   # Default relays on for claude and agy unless explicitly disabled with --context-ceiling 0.
-  if [ "$harness" = claude ] || [ "$harness" = agy ]; then
+  # agy starts at 280k / 2 relays (160k triggered 2-8 cold-start relays per lane and raised uncached input).
+  if [ "$harness" = claude ]; then
     [ -z "$context_ceiling" ] && context_ceiling=160000
     [ "$context_ceiling" != 0 ] && [ -z "$max_relays" ] && max_relays=8
+  elif [ "$harness" = agy ]; then
+    [ -z "$context_ceiling" ] && context_ceiling=280000
+    [ "$context_ceiling" != 0 ] && [ -z "$max_relays" ] && max_relays=2
   fi
   build_pass_args
   mkdir -p "$out_dir"
@@ -416,11 +420,12 @@ def compact(v):
     if v >= 1e6: return f"{v / 1e6:.1f}M" if v < 1e7 else f"{v / 1e6:.0f}M"
     if v >= 1e3: return f"{int(v / 1e3 + 0.5)}k"
     return str(v)
+inp = sum(r.get("inputTokens", 0) + r.get("cacheWriteTokens", 0) for r in runs)
 out = sum(r.get("outputTokens", 0) for r in runs)
 cr = sum(r.get("cacheReadTokens", 0) for r in runs)
 turns = [r["turns"] for r in runs if r.get("turns") is not None]
 peaks = [r["peakContext"] for r in runs if r.get("peakContext") is not None]
-parts = [f"out={compact(out)}", f"cr={compact(cr)}"]
+parts = ([f"in={compact(inp)}"] if inp >= 1000 else []) + [f"out={compact(out)}", f"cr={compact(cr)}"]
 if turns: parts.append(f"turns={sum(turns)}")
 if peaks: parts.append(f"peak={compact(max(peaks))}")
 parts.append(f"relays={sum(r.get('relays', 0) for r in runs)}")
@@ -588,6 +593,8 @@ box_cleanup() {
   box_tunnel_stop
   [ -n "${lease:-}" ] && dev-hosts unlease "$lease" >/dev/null 2>&1
   if [ "$rc" = 0 ]; then
+    # Keep review screenshots the lane wrote in its clone (.review/), which would go with the box.
+    rsync -a "$host:$bdir/repo/.review/" "$out_dir/$lane-review/" >/dev/null 2>&1 && echo "LANE $lane: review files copied to $out_dir/$lane-review/" >&2
     on_host rm -rf "${bdir:?}" 2>/dev/null
     git -C "$worktree" update-ref -d "refs/lane-box/$lane" 2>/dev/null
   else

@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""Summarize routing-ledger.tsv pass rates, token costs, relays, and dominated models,
+or append a validated 11-column row.
+
+Usage:
+  ledger-stats [--ledger FILE] [--days N] [--project P] [--role R] [--harness H] [--by-role] [--min-runs N]
+  ledger-stats --append --project P --lane L --role R --harness H --model M [--effort E]
+               [--attempt N] --outcome pass|rework|fail|stopped|blocked [--cost S] [--note S] [--date YYYY-MM-DD]
+"""
+from __future__ import annotations
+
+import argparse
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+import os
+from pathlib import Path
+import re
+import sys
+
+EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")
+OUTCOMES = {"pass", "rework", "fail", "stopped", "blocked", "request_changes"}
+HARNESSES = {"claude", "codex", "agy", "antigravity", "omp", "t3", "kimi", "opencode", "pi", "gemini"}
+
+
+def default_ledger() -> Path:
+    home = os.environ.get("ORCHESTRATE_HOME") or os.path.expanduser("~/.agents/orchestrate")
+    return Path(home) / "routing-ledger.tsv"
+
+
+def split_model_effort(model: str, effort: str) -> tuple[str, str]:
+    m = model.strip()
+    e = effort.strip()
+    paren = re.fullmatch(r"(.+)\((low|medium|high|xhigh|max|ultra)\)", m)
+    if paren:
+        m = paren.group(1).strip()
+        if e in ("", "-", "default"):
+            e = paren.group(2)
+    for sfx in EFFORTS:
+        if m.endswith(f"-{sfx}"):
+            base = m[: -(len(sfx) + 1)]
+            return base, (sfx if e in ("", "-", "default") else e)
+    return m, (e if e else "-")
+
+
+def parse_num(token: str) -> float | None:
+    m = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)([kKmMgG]?)", token.strip())
+    if not m:
+        return None
+    val = float(m.group(1))
+    mult = {"": 1.0, "k": 1e3, "m": 1e6, "g": 1e9}[m.group(2).lower()]
+    return val * mult
+
+
+def parse_cost(cost: str) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for key, raw in re.findall(r"\b(in|out|cr|turns|peak|relays|fixes)=([0-9.]+[kKmMgG]?)", cost):
+        val = parse_num(raw)
+        if val is not None:
+            out[key] = val
+    if "out" not in out:
+        m = re.search(r"\bout\s+([0-9]+)\b", cost)
+        if m:
+            out["out"] = float(m.group(1))
+    return out
+
+
+def normalize_outcome(raw: str) -> str:
+    val = raw.strip().lower().replace("-", "_")
+    if val in ("pass", "landed", "done", "approved", "merged", "completed"):
+        return "pass"
+    if val in ("rework", "request_changes", "changes_requested"):
+        return "rework"
+    return val
+
+
+def normalize_row(cols: list[str]) -> dict[str, str] | None:
+    if len(cols) < 9 or cols[0] == "date":
+        return None
+    date = cols[0].strip()[:10]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        return None
+    # 10-col format from another lane runner: [ts, lane, bead, "harness/model(effort)", host, outcome, sha, summary, retries, note]
+    if "/" in cols[3] and cols[3].split("/", 1)[0].strip() in HARNESSES:
+        h_raw, m_raw = cols[3].split("/", 1)
+        bead = cols[2].strip()
+        proj = bead.split("-mr", 1)[0] if "-mr" in bead else bead.split("-", 1)[0]
+        harness = "agy" if h_raw.strip() == "antigravity" else h_raw.strip()
+        model, effort = split_model_effort(m_raw, "-")
+        return {
+            "date": date,
+            "project": proj,
+            "lane": cols[1].strip(),
+            "role": "t3-delegate",
+            "harness": harness,
+            "model": model,
+            "effort": effort,
+            "attempt": "1",
+            "outcome": normalize_outcome(cols[5]),
+            "cost": "-",
+            "note": " ".join(c.strip() for c in cols[7:] if c.strip()),
+        }
+    project = cols[1].strip()
+    lane = cols[2].strip()
+    # Handle 12-column shifted rows where an extra sub-role/bead column was inserted before harness.
+    if len(cols) >= 12 and cols[4].strip() not in HARNESSES and cols[5].strip() in HARNESSES:
+        role = cols[3].strip()
+        harness = cols[5].strip()
+        model = cols[6].strip()
+        effort = cols[7].strip()
+        attempt = cols[8].strip()
+        outcome = cols[9].strip()
+        cost = cols[10].strip()
+        note = " ".join(c.strip() for c in cols[11:] if c.strip())
+    elif cols[4].strip() in HARNESSES:
+        role = cols[3].strip()
+        harness = cols[4].strip()
+        model = cols[5].strip()
+        effort = cols[6].strip()
+        # Handle 10-col rows missing effort (cols[6] is numeric attempt and cols[7] is outcome),
+        # or 9-col rows missing both effort and attempt (cols[6] is outcome).
+        if effort.isdigit() and normalize_outcome(cols[7]) in OUTCOMES:
+            attempt = effort
+            effort = "-"
+            outcome = cols[7].strip()
+            cost = cols[8].strip() if len(cols) > 8 else "-"
+            note = " ".join(c.strip() for c in cols[9:] if c.strip())
+        elif normalize_outcome(effort) in OUTCOMES:
+            outcome = effort
+            effort = "-"
+            attempt = "1"
+            cost = cols[7].strip() if len(cols) > 7 else "-"
+            note = " ".join(c.strip() for c in cols[8:] if c.strip())
+        else:
+            attempt = cols[7].strip()
+            outcome = cols[8].strip()
+            cost = cols[9].strip() if len(cols) > 9 else "-"
+            note = " ".join(c.strip() for c in cols[10:] if c.strip()) if len(cols) > 10 else ""
+    else:
+        return None
+    if harness == "antigravity":
+        harness = "agy"
+    model, effort = split_model_effort(model, effort)
+    return {
+        "date": date,
+        "project": project,
+        "lane": lane,
+        "role": role,
+        "harness": harness,
+        "model": model,
+        "effort": effort,
+        "attempt": attempt,
+        "outcome": normalize_outcome(outcome),
+        "cost": cost,
+        "note": note,
+    }
+
+
+def fmt_tok(val: float) -> str:
+    if val >= 1e6:
+        return f"{val / 1e6:.1f}M" if val < 1e8 else f"{val / 1e6:.0f}M"
+    if val >= 1e3:
+        return f"{val / 1e3:.0f}k"
+    return f"{val:.0f}"
+
+
+def cmd_append(args: argparse.Namespace, ledger: Path) -> int:
+    for field_name in ("project", "lane", "role", "harness", "model", "outcome"):
+        if not getattr(args, field_name):
+            sys.stderr.write(f"ledger-stats --append: --{field_name} is required\n")
+            return 2
+    if args.outcome not in OUTCOMES:
+        sys.stderr.write(f"ledger-stats --append: --outcome must be one of {sorted(OUTCOMES)}\n")
+        return 2
+    date = args.date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    model, effort = split_model_effort(args.model, args.effort or "-")
+    clean = lambda s: re.sub(r"[\t\r\n]+", " ", (s or "")).strip()
+    row = [
+        clean(date),
+        clean(args.project),
+        clean(args.lane),
+        clean(args.role),
+        clean(args.harness),
+        clean(model),
+        clean(effort),
+        str(args.attempt),
+        clean(args.outcome),
+        clean(args.cost) or "-",
+        clean(args.note),
+    ]
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    need_header = not ledger.exists() or ledger.stat().st_size == 0
+    with ledger.open("a", encoding="utf-8") as fh:
+        if need_header:
+            fh.write("date\tproject\tlane\trole\tharness\tmodel\teffort\tattempt\toutcome\tcost\tnote\n")
+        fh.write("\t".join(row) + "\n")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(add_help=True)
+    ap.add_argument("--ledger", type=Path, default=default_ledger())
+    ap.add_argument("--days", type=int, default=14, help="Lookback window in days (0 = all time)")
+    ap.add_argument("--project", default="")
+    ap.add_argument("--role", default="")
+    ap.add_argument("--harness", default="")
+    ap.add_argument("--by-role", action="store_true")
+    ap.add_argument("--min-runs", type=int, default=3)
+    ap.add_argument("--append", action="store_true")
+    ap.add_argument("--lane", default="")
+    ap.add_argument("--model", default="")
+    ap.add_argument("--effort", default="-")
+    ap.add_argument("--attempt", type=int, default=1)
+    ap.add_argument("--outcome", default="")
+    ap.add_argument("--cost", default="-")
+    ap.add_argument("--note", default="")
+    ap.add_argument("--date", default="")
+    args = ap.parse_args()
+
+    if args.append:
+        return cmd_append(args, args.ledger)
+
+    if not args.ledger.exists():
+        print(f"No ledger at {args.ledger}")
+        return 0
+
+    cutoff = ""
+    if args.days > 0:
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=args.days)).strftime("%Y-%m-%d")
+
+    groups: dict[tuple[str, ...], list[tuple[dict[str, str], dict[str, float]]]] = defaultdict(list)
+    malformed = 0
+    uncosted = 0
+    total_rows = 0
+
+    for raw in args.ledger.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not raw.strip() or raw.startswith("date\t"):
+            continue
+        cols = raw.split("\t")
+        if len(cols) != 11:
+            malformed += 1
+        row = normalize_row(cols)
+        if not row:
+            continue
+        if cutoff and row["date"] < cutoff:
+            continue
+        if args.project and row["project"] != args.project:
+            continue
+        if args.role and args.role.lower() not in row["role"].lower():
+            continue
+        if args.harness and row["harness"] != args.harness:
+            continue
+        total_rows += 1
+        metrics = parse_cost(row["cost"])
+        if not metrics:
+            uncosted += 1
+        key = (
+            (row["role"], row["harness"], row["model"], row["effort"])
+            if args.by_role
+            else (row["harness"], row["model"], row["effort"])
+        )
+        groups[key].append((row, metrics))
+
+    scope = f"last {args.days}d" if args.days > 0 else "all-time"
+    if args.project:
+        scope += f" project={args.project}"
+    print(f"LEDGER ({scope}): {total_rows} runs, {uncosted} without token cost, {malformed} non-11-col historical lines")
+    if not groups:
+        return 0
+
+    summary_rows = []
+    for key, items in groups.items():
+        n = len(items)
+        if n < args.min_runs:
+            continue
+        passes = sum(1 for r, _ in items if r["outcome"] == "pass")
+        pass_pct = 100.0 * passes / n
+        crs = [m["cr"] for _, m in items if "cr" in m and m["cr"] > 0]
+        ins = [m["in"] for _, m in items if "in" in m and m["in"] > 0]
+        relays = [m["relays"] for _, m in items if "relays" in m]
+        avg_cr = sum(crs) / len(crs) if crs else 0.0
+        avg_in = sum(ins) / len(ins) if ins else 0.0
+        avg_rel = sum(relays) / len(relays) if relays else 0.0
+        summary_rows.append((key, n, passes, pass_pct, avg_in, avg_cr, avg_rel))
+
+    summary_rows.sort(key=lambda x: (-x[1], -x[3]))
+    hdr = "ROLE | ENGINE | RUNS | PASS% | AVG_IN | AVG_CR | AVG_REL" if args.by_role else "ENGINE | RUNS | PASS% | AVG_IN | AVG_CR | AVG_REL"
+    print(hdr)
+    for key, n, passes, pass_pct, avg_in, avg_cr, avg_rel in summary_rows[:18]:
+        if args.by_role:
+            role, h, m, e = key
+            label = f"{role[:22]} | {h}:{m}:{e}"
+        else:
+            h, m, e = key
+            label = f"{h}:{m}:{e}"
+        in_str = fmt_tok(avg_in) if avg_in > 0 else "-"
+        cr_str = fmt_tok(avg_cr) if avg_cr > 0 else "-"
+        print(f"{label} | {n} | {pass_pct:.1f}% ({passes}/{n}) | {in_str} | {cr_str} | {avg_rel:.2f}")
+
+    # Detect dominated tiers (>=5 runs, lower pass rate AND >=20% higher avg_cr than a peer in the same harness/scope).
+    warns: list[str] = []
+    for key_a, n_a, _, pct_a, _, cr_a, rel_a in summary_rows:
+        if n_a < 5:
+            continue
+        h_a = key_a[-3]
+        role_a = key_a[0] if args.by_role else ""
+        if rel_a >= 1.5:
+            warns.append(f"WARN high-relays: {':'.join(key_a)} averages {rel_a:.2f} relays/run (check context ceiling)")
+        if cr_a <= 0:
+            continue
+        for key_b, n_b, _, pct_b, _, cr_b, _ in summary_rows:
+            if key_a == key_b or n_b < 5 or cr_b <= 0:
+                continue
+            if key_b[-3] != h_a or (args.by_role and key_b[0] != role_a):
+                continue
+            if pct_b >= pct_a + 3.0 and cr_a >= cr_b * 1.2:
+                warns.append(
+                    f"WARN dominated: {':'.join(key_a)} ({pct_a:.1f}% @ {fmt_tok(cr_a)} cr) trails "
+                    f"{':'.join(key_b)} ({pct_b:.1f}% @ {fmt_tok(cr_b)} cr)"
+                )
+                break
+    if uncosted >= 10:
+        warns.append(f"WARN blind-spot: {uncosted}/{total_rows} runs logged no token cost (pass usage_line or T3 usage)")
+    for w in warns[:6]:
+        print(w)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
