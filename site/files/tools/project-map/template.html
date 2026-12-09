@@ -146,7 +146,11 @@ a{color:var(--accent)}
 .stage{height:520px;border-radius:12px;background:var(--surface-3);display:grid;place-items:center;overflow:hidden;cursor:zoom-in;position:relative}
 .stage img{max-width:100%;max-height:100%;object-fit:contain;display:block}
 .stage .expired,.stage .textproof{cursor:default;padding:32px;max-width:520px;text-align:center;color:var(--muted)}
-.textproof h3{font-family:var(--serif);font-weight:400;font-size:28px;color:var(--text);margin:8px 0 10px}
+.textproof h3{font-family:var(--serif);font-weight:400;font-size:28px;line-height:1.2;color:var(--text);margin:8px 0 10px}
+.textproof .tr-list{text-align:left;margin:4px auto 16px;max-width:440px}
+.textproof .tr-list li{padding:6px 0 6px 16px;border-color:var(--line-strong)}
+.textproof .tr-list li::before{top:13px}
+.textproof .tp-sum{font-size:13px}
 .vmeta{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;padding:14px 2px 4px}
 .vmeta b{font-weight:550}
 .vmeta .exp{margin-left:auto;font-size:12.5px;color:var(--muted)}
@@ -184,6 +188,21 @@ body.open .drawer{transform:none}
 .dr-b{padding:22px 24px 32px;overflow-y:auto}
 .dr-b h3{font-family:var(--serif);font-weight:400;font-size:42px;line-height:1.05;margin:6px 0 14px}
 .dr-b p{margin:0 0 16px}
+.dr-sec{margin:14px 0 0}
+.dr-sec .mono{margin-bottom:6px}
+.dr-list{margin:0;padding-left:18px;font-size:13.5px;line-height:1.5;color:var(--text)}
+.dr-list li{margin:0 0 5px}
+.dr-list.muted{color:var(--muted)}
+.tr-card{margin:18px 0 6px;padding:12px 14px 6px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line)}
+.tr-card .tr-h{display:flex;align-items:center;gap:7px;margin-bottom:4px}
+.tr-card .tr-h::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px var(--ok-soft)}
+.tr-list{list-style:none;margin:0;padding:0}
+.tr-list li{position:relative;padding:8px 0 8px 16px;font-size:13.5px;line-height:1.45;color:var(--muted);border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.tr-list li:first-child{border-top:0}
+.tr-list li::before{content:"";position:absolute;left:2px;top:15px;width:5px;height:5px;border-radius:50%;background:var(--line-strong)}
+.tr-list li.lead{color:var(--text);font-size:14.5px}
+.tr-list li.lead::before{background:var(--ok)}
+.tr-list b{color:var(--text);font-weight:600}
 .kv{display:grid;grid-template-columns:110px 1fr;border-top:1px solid var(--line);margin:18px 0}
 .kv div{padding:10px 0;border-bottom:1px solid var(--line);font-size:13.5px}
 .kv div:nth-child(odd){color:var(--muted)}
@@ -243,12 +262,40 @@ footer{padding:40px 0 60px;color:var(--muted);font-size:12.5px}
 .call small b{font-weight:600;color:var(--text)}
 .needs .big.has{color:var(--accent)}
 
-/* panels */
+/* panels & embedded docs */
 .panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
 .panel h3{font-size:15px;font-weight:600;margin:0 0 10px}
 .panel ul{margin:0;padding-left:18px;color:var(--muted);font-size:13.5px}
 .panel li{margin:0 0 6px}
+.docs-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.doc-card{display:flex;flex-direction:column;gap:6px;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px 20px;cursor:pointer;color:inherit;font:inherit}
+.doc-card:hover{border-color:var(--accent);background:var(--surface-2)}
+.doc-card b{font-size:15.5px;font-weight:600}
+.doc-card p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.45}
+.doc-card .doc-go{margin-top:6px;font-size:12.5px;color:var(--accent);font-weight:550}
+.call .doc-open,.dr-doc-btn{display:inline-flex;align-items:center;gap:5px;margin:2px 0 8px;padding:4px 10px;border-radius:99px;border:1px solid var(--accent);background:var(--surface);color:var(--accent);font:inherit;font-size:12px;font-weight:550;cursor:pointer}
+.call .doc-open:hover,.dr-doc-btn:hover{background:var(--accent);color:var(--on-accent)}
+.drawer.wide{width:min(860px,calc(100vw - 32px))}
+.doc-prose{font-size:14.5px;line-height:1.62;color:var(--text)}
+.doc-prose h1{font-family:var(--serif);font-weight:400;font-size:36px;line-height:1.08;margin:4px 0 16px}
+.doc-prose h2{font-family:var(--serif);font-weight:400;font-size:26px;line-height:1.15;margin:28px 0 10px;padding-top:12px;border-top:1px solid var(--line)}
+.doc-prose h3{font-size:16px;font-weight:600;margin:20px 0 8px;font-family:inherit;line-height:1.35}
+.doc-prose h4{font-size:14px;font-weight:600;margin:16px 0 6px;color:var(--muted)}
+.doc-prose p{margin:0 0 12px}
+.doc-prose ul,.doc-prose ol{margin:0 0 14px;padding-left:22px}
+.doc-prose li{margin:0 0 6px}
+.doc-prose blockquote{margin:14px 0;padding:10px 14px;border-left:3px solid var(--accent);background:var(--surface-2);border-radius:0 10px 10px 0;color:var(--muted)}
+.doc-prose blockquote p{margin:0}
+.doc-prose code{font-family:var(--mono);font-size:12.5px;background:var(--surface-2);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+.doc-prose pre{background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:12px 14px;overflow-x:auto;margin:14px 0}
+.doc-prose pre code{background:none;padding:0;font-size:12px}
+.doc-prose hr{border:0;border-top:1px solid var(--line);margin:20px 0}
+.doc-table{overflow-x:auto;margin:14px 0;border:1px solid var(--line);border-radius:10px}
+.doc-prose table{width:100%;border-collapse:collapse;font-size:13px}
+.doc-prose th,.doc-prose td{padding:8px 11px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.doc-prose th{background:var(--surface-2);font-weight:600}
+.doc-prose tr:last-child td{border-bottom:0}
 
 /* media and links */
 .stage video{max-width:100%;max-height:100%;display:block}
@@ -311,6 +358,11 @@ html.inline .stage{height:400px}
 
   <section class="tiles" id="tiles" aria-label="Key numbers"></section>
 
+  <section class="sec" id="docs-sec" hidden>
+    <div class="sec-h"><div><div class="mono">Read right here</div><h2>Plans &amp; docs</h2></div><p>Click any plan to read the full document in this page.</p></div>
+    <div class="docs-grid" id="docs"></div>
+  </section>
+
   <section class="sec" id="proof-sec">
     <div class="sec-h">
       <div><div class="mono">What works, shown</div><h2>Proof</h2></div>
@@ -359,6 +411,7 @@ const LIFE_DAYS = D.proof_days || 30;
 const MILESTONES = D.milestones || [];
 const PARTS = D.parts || [];
 const CALLS = D.needs_you || [];
+const DOCS = D.docs || [];
 const STATUS = {done:["Done","s-done"],prog:["In progress","s-prog"],idle:["Not started","s-idle"],stuck:["Stuck","s-stuck"]};
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -375,9 +428,12 @@ function life(captured){
 }
 const shotsOf = p => ((p.proof||{}).shots||[]).map(s => Object.assign({}, s, {L: life(s.captured)}, {gone: s.expired || life(s.captured).expired}));
 const liveShots = p => shotsOf(p).filter(s => !s.gone);
-const testsOf = p => (p.proof||{}).tests || "";
+const testsOf = p => { const t = (p.proof||{}).tests; return (Array.isArray(t) ? t : t ? [t] : []).map(x => String(x).trim()).filter(Boolean); };
+// Escape a test line and set its numbers (1,267 · 97.9% · 22 s · 4/4) in bold.
+const numHtml = s => String(s).split(/((?<![\w.])[-+]?\d+(?:[.,]\d+)*(?:\/\d+(?:[.,]\d+)*)?(?:\s?(?:%|ms|s|min|h|x|×|MB|KB|GB))?(?![\w]))/).map((x,i)=> i%2 ? `<b>${esc(x)}</b>` : esc(x)).join("");
+const testsList = (ts, lead) => `<ul class="tr-list">${ts.map((x,i)=>`<li${lead&&i===0?' class="lead"':""}>${numHtml(x)}</li>`).join("")}</ul>`;
 const linksOf = p => (p.proof||{}).links || [];
-const hasProof = p => liveShots(p).length || testsOf(p);
+const hasProof = p => liveShots(p).length || testsOf(p).length;
 const isVideo = s => s.kind === "video" || /\.(webm|mp4)$/i.test(s.src);
 
 function msStats(code){
@@ -460,12 +516,17 @@ function renderMs(){
   const n = CALLS.length;
   $("#needBig").className = "big" + (n ? " has" : "");
   $("#needBig").innerHTML = `${n}<small>${n ? (n===1 ? "One call waits for you." : n+" calls wait for you.") : "Nothing needs you now."}</small>`;
-  $("#calls").innerHTML = CALLS.map(c => `<div class="call" data-q="${esc(c.id)}">
+  $("#calls").innerHTML = CALLS.map(c => {
+      const docObj = c.doc ? DOCS.find(x => x.id === c.doc) : null;
+      return `<div class="call" data-q="${esc(c.id)}">
       <b class="q">${esc(c.question)}</b>${c.context ? `<p class="ctx">${esc(c.context)}</p>` : ""}
+      ${docObj ? `<button type="button" class="doc-open" data-doc="${esc(docObj.id)}">Read ${esc(docObj.title)} →</button>` : ""}
       <div class="opts" role="group" aria-label="Options">${(c.options||[]).map(o=>{const v = typeof o==="string"?o:o.value, l = typeof o==="string"?o:(o.label||o.value);
         return `<button data-v="${esc(v)}">${esc(l)}${v===c.default?" · default":""}</button>`}).join("")}<button data-other="1">Other…</button></div>
       <div class="other"><input type="text" maxlength="500" placeholder="Your answer" aria-label="Your answer"><button data-send="1">Send</button></div>
-      <small class="qstate">No reply → ${esc(c.default||"the default")}.${c.meanwhile ? " Claude keeps going on " + esc(c.meanwhile) + "." : ""}</small></div>`).join("");
+      <small class="qstate">No reply → ${esc(c.default||"the default")}.${c.meanwhile ? " Claude keeps going on " + esc(c.meanwhile) + "." : ""}</small></div>`;
+    }).join("");
+  document.querySelectorAll(".call .doc-open").forEach(b => b.onclick = () => openDoc(b.dataset.doc));
   if (!n) $("#calls").style.display = "none";
   $("#claudeOn").innerHTML = D.claude_on ? `<div class="mono">Claude works on</div><p>${esc(D.claude_on)}</p>` : "";
   if (!D.claude_on) $("#claudeOn").style.display = "none";
@@ -488,30 +549,33 @@ async function wireCalls(){
     const qid = box.dataset.q, state = box.querySelector(".qstate"), idle = state.innerHTML;
     const opts = [...box.querySelectorAll(".opts button")], other = box.querySelector(".other"), input = other.querySelector("input");
     const ref = db.doc("answers/" + qid);
+    const send = other.querySelector("button");
     let current = null, busy = false, locked = false;
     const show = d => {
       current = d && d.choice || null; locked = !!(d && d.seen_at);
       const known = opts.some(o => o.dataset.v === current);
       opts.forEach(o => o.setAttribute("aria-pressed", String(o.dataset.v ? o.dataset.v === current : (current && !known))));
       opts.forEach(o => o.disabled = locked || !canWrite);
+      send.disabled = locked || !canWrite; input.disabled = locked || !canWrite;
       if (!d) { state.innerHTML = idle; return; }
       const at = new Date(d.answered_at).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
       state.innerHTML = locked
         ? `You chose <b>${esc(d.choice)}</b> · ${at}. Claude read it${d.note ? ": " + esc(d.note) : "."}`
         : `You chose <b>${esc(d.choice)}</b> · ${at}. Saved. Claude reads it at its next check. You can still change it.`;
     };
-    const save = async v => {
+    const save = async (v, fromOther = false) => {
       v = String(v||"").trim(); if (!v || busy || locked || v === current) return;
       busy = true; state.textContent = "Saving…";
-      try { await ref.set({question: CALLS.find(c=>c.id===qid).question, choice: v, answered_at: new Date().toISOString()}); other.classList.remove("on"); }
+      try { await ref.set({question: CALLS.find(c=>c.id===qid).question, choice: v, ...(fromOther ? {other: true} : {}), answered_at: new Date().toISOString()}); other.classList.remove("on"); }
       catch (e) { state.textContent = e && e.code === "invalid_argument" ? "Only the owner or an editor can answer here." : "Could not save. Try again."; }
       busy = false;
     };
     const timer = setTimeout(() => { if (current === null) state.innerHTML = idle + " Answers cannot be reached yet."; }, 10000);
     ref.onSnapshot(s => { if (!s.metadata.fromCache) clearTimeout(timer); show(s.exists ? s.data() : null); }, () => clearTimeout(timer));
     opts.forEach(o => { o.disabled = !canWrite; o.onclick = () => o.dataset.other ? (other.classList.toggle("on"), input.focus()) : save(o.dataset.v); });
-    other.querySelector("button").onclick = () => save(input.value);
-    input.onkeydown = e => { if (e.key === "Enter") save(input.value); };
+    send.disabled = !canWrite;
+    send.onclick = () => save(input.value, true);
+    input.onkeydown = e => { if (e.key === "Enter") save(input.value, true); };
   });
 }
 
@@ -578,7 +642,8 @@ function renderProof(){
     document.querySelectorAll("#thumbs button").forEach(b=>b.onclick=()=>{shotIx=+b.dataset.i;renderProof()});
   } else {
     $("#stage").onclick = null;
-    $("#stage").innerHTML = `<div class="textproof"><div class="mono">Test record</div><h3>${esc(testsOf(p))}</h3><div>${esc(p.summary)}</div></div>`;
+    const ts = testsOf(p);
+    $("#stage").innerHTML = `<div class="textproof"><div class="mono">Test record</div><h3>${esc(ts[0]||"")}</h3>${ts.length>1?testsList(ts.slice(1),false):""}<div class="tp-sum">${esc(p.summary)}</div></div>`;
     $("#vmeta").innerHTML = `<b>${esc(p.name)}</b><span class="exp">Text proof · kept</span>`;
     $("#thumbs").innerHTML = "";
   }
@@ -607,7 +672,7 @@ function renderParts(){
         : p.t ? `<span class="pb"><span class="bar"><i style="width:${(p.d||0)/p.t*100}%${p.status==="stuck"?";--fill:var(--bad)":""}"></i></span>${p.d||0}/${p.t}${p.running?" · "+p.running+" running":""}</span>`
         : `<span class="pb"><span class="bar"></span>–</span>`;
       const n = liveShots(p).length;
-      const proof = n ? `<span class="pf has">${n} file${n>1?"s":""}</span>` : testsOf(p) ? `<span class="pf has">tests</span>` : `<span class="pf">no proof</span>`;
+      const proof = n ? `<span class="pf has">${n} file${n>1?"s":""}</span>` : testsOf(p).length ? `<span class="pf has">tests</span>` : `<span class="pf">no proof</span>`;
       const lf = p.status==="done" ? esc(p.summary) : p.status==="stuck" ? `<b style="color:var(--bad);font-weight:500">Waits on:</b> ${esc(p.waiting_on||"")}` : `<b style="color:var(--text);font-weight:500">Left:</b> ${esc(p.left||"")}`;
       html += `<button class="prow${p.changed?" changed":""}" data-p="${esc(p.id)}"><span class="ix">${esc(m.code)}.${i+1}</span><span class="nm">${esc(p.name)}${p.changed?'<i class="changed-dot" title="Changed since the last map"></i>':""}</span><span><span class="chip ${cls}">${st}</span></span>${prog}${proof}<span class="lf">${lf}</span></button>`;
     });
@@ -615,6 +680,17 @@ function renderParts(){
   $("#parts").innerHTML = html || `<div style="padding:24px;color:var(--muted)">No parts match.</div>`;
   document.querySelectorAll(".prow").forEach(b=>b.onclick=()=>openDrawer(b.dataset.p));
 }
+
+// docs section
+(function(){
+  if (!DOCS.length) return;
+  document.getElementById("docs-sec").hidden = false;
+  $("#docs").innerHTML = DOCS.map(d => `<button type="button" class="doc-card" data-doc="${esc(d.id)}">
+    <b>${esc(d.title)}</b>
+    ${d.summary ? `<p>${esc(d.summary)}</p>` : ""}
+    <span class="doc-go">Read full document →</span></button>`).join("");
+  document.querySelectorAll("#docs .doc-card").forEach(b => b.onclick = () => openDoc(b.dataset.doc));
+})();
 
 // panels
 (function(){
@@ -626,7 +702,17 @@ function renderParts(){
 
 // drawer
 let lastFocus=null;
+function openDoc(id){
+  const d = DOCS.find(x => x.id === id);
+  if (!d) return;
+  $("#drawer").classList.add("wide");
+  $("#drKicker").textContent = d.file ? `Document · ${d.file}` : "Document";
+  $("#drBody").innerHTML = `<div class="doc-prose"><h1 id="drTitle">${esc(d.title)}</h1>${d.body_html || "<p>Empty document.</p>"}</div>`;
+  $("#drBody").scrollTop = 0;
+  lastFocus = document.activeElement; document.body.classList.add("open"); $("#drClose").focus();
+}
 function openDrawer(id){
+  $("#drawer").classList.remove("wide");
   const p = PARTS.find(x=>x.id===id), m = MILESTONES.find(x=>x.code===p.m) || {code:p.m,name:"",exit:""};
   const [st,cls] = STATUS[p.status]||STATUS.prog;
   $("#drKicker").textContent = `Part · ${m.code} ${m.name}`;
@@ -634,13 +720,23 @@ function openDrawer(id){
   const shots = all.length ? `<div class="mono" style="margin:22px 0 10px">Screenshots and video</div><div class="dr-shots">${all.map(s=> s.gone
       ? `<figure><div class="gone">Expired ${fmt(s.L.exp)}</div><figcaption><span>${esc(s.caption||"")}</span></figcaption></figure>`
       : `<figure>${isVideo(s) ? `<video src="${esc(safeUrl(s.src))}" controls muted playsinline preload="metadata"></video>` : `<img loading="lazy" src="${esc(safeUrl(s.src))}" alt="${esc(s.caption||"")}" data-src="${esc(safeUrl(s.src))}">`}<figcaption><span>${esc(s.caption||"")}</span><span>${s.L.left}d</span></figcaption></figure>`).join("")}</div>` : "";
-  const text = testsOf(p) ? `<div class="next" style="margin:0 0 6px"><div class="mono">Test record</div><p>${esc(testsOf(p))}</p></div>` : "";
+  const text = testsOf(p).length ? `<div class="tr-card"><div class="mono tr-h">Test record</div>${testsList(testsOf(p), true)}</div>` : "";
   const links = linksOf(p).length ? `<div class="links" style="margin:12px 0">${linksOf(p).map(l=>`<a href="${esc(safeUrl(l.url))}">${esc(l.label)}</a>`).join("")}</div>` : "";
+  const pdocs = DOCS.filter(d => d.part === p.id);
+  const docBtns = pdocs.length ? `<div style="margin:10px 0">${pdocs.map(d => `<button type="button" class="dr-doc-btn" data-doc="${esc(d.id)}">Read ${esc(d.title)} →</button>`).join(" ")}</div>` : "";
   const progress = p.status==="done" ? "Done " + (p.done_on||"") : p.t ? `${p.d||0} of ${p.t} items${p.running?", "+p.running+" running":""}` : "No items yet";
+  const doneNow = Array.isArray(p.done_now) && p.done_now.length
+    ? `<div class="dr-sec"><div class="mono">What works now</div><ul class="dr-list">${p.done_now.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
+  const comingNext = Array.isArray(p.coming_next) && p.coming_next.length
+    ? `<div class="dr-sec"><div class="mono">Coming next</div><ul class="dr-list muted">${p.coming_next.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
   $("#drBody").innerHTML = `<span class="chip ${cls}">${st}${p.done_on?" "+esc(p.done_on):""}</span><h3 id="drTitle">${esc(p.name)}</h3><p>${esc(p.summary)}</p>
+    ${doneNow}${comingNext}
+    ${docBtns}
     <div class="kv"><div>Progress</div><div>${esc(progress)}</div>
     ${p.status==="stuck" ? `<div>Waits on</div><div>${esc(p.waiting_on||"")}</div>` : `<div>Left</div><div>${esc(p.status==="done"?"Nothing":p.left||"")}</div>`}
     <div>Milestone</div><div>${esc(m.code)} ${esc(m.name)}. Exit: ${esc(m.exit)}</div></div>${text}${links}${shots}`;
+  $("#drBody").scrollTop = 0;
+  document.querySelectorAll("#drBody .dr-doc-btn").forEach(b => b.onclick = () => openDoc(b.dataset.doc));
   document.querySelectorAll(".dr-shots img").forEach(i=>i.onclick=()=>openLb(i.dataset.src));
   lastFocus=document.activeElement; document.body.classList.add("open"); $("#drClose").focus();
 }

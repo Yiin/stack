@@ -39,10 +39,12 @@ The `project-map` agent draws one map per epic or orchestration from one file, `
       "done_on": null,                   // "Nov 16" for a done part
       "waiting_on": null,                // required when stuck: a person, an issue id, a service or a part
       "left": "PDF export and the phone layout.",
-      "summary": "Invoices list, detail page and email …",
+      "summary": "Invoices list, detail page and email are live.",   // 1-2 short sentences, max 280 chars; rewrite, never append a diary
+      "done_now": ["Invoice list and detail live", "Email receipts sent"],       // optional, 2-5 short bullets (max 110 chars each)
+      "coming_next": ["PDF export", "Phone layout"],                         // optional, 1-4 short bullets (max 110 chars each)
       "changed": true,                   // status or count changed since the last map
       "proof": {
-        "tests": "Load test p95 19 ms, budget 150 ms",   // one line, kept forever
+        "tests": ["628 tests in 45 files, 0 fail", "Load test p95 19 ms, budget 150 ms"],  // one line (max 160 chars) or 1-5 bullets (max 110 chars each); current numbers only, kept forever
         "links": [{"label": "staging", "url": "https://…"}],
         "shots": [{"src": "proof/invoices/desktop-dark.avif", "caption": "Desktop, dark", "captured": "2026-11-16", "kind": "image"}]
       }
@@ -57,7 +59,9 @@ The `project-map` agent draws one map per epic or orchestration from one file, `
 }
 ```
 
-Rules the renderer enforces: every part names a milestone that exists, ids are unique, a stuck part names `waiting_on`, `d` is never above `t`, every live shot has a `captured` date and a file on disk.
+Rules the renderer enforces: every part names a milestone that exists, ids are unique, a stuck part names `waiting_on`, `d` is never above `t`, `summary` is at most 280 chars, `left` is at most 180 chars, `done_now` has at most 5 bullets and `coming_next` at most 4 (each at most 110 chars), `proof.tests` is one string of at most 160 chars or a list of 1 to 5 strings of at most 110 chars each, and every live shot has a `captured` date and a file on disk.
+
+`proof.tests` is the part's test record. The page shows the first line as the lead and the rest as bullets, with the numbers in bold. Write the current headline numbers only. When numbers change, rewrite the line. Never append old benchmark history or a chain of past runs.
 
 ## Answers
 
