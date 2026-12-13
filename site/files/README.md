@@ -69,5 +69,5 @@ The project-map subagent and its hook are Claude Code only.
   login or API key for that CLI.
 - `git-twig` for copy-on-write Git worktrees in `/orchestrate` lanes: https://twig.leostera.dev (uses native reflinks on APFS, Btrfs, XFS, and ReFS; `bin/worktree` falls back to stock `git worktree` without it).
 - `bwrap` (bubblewrap) for each lane's private `/tmp`, and `zstd` for the daily transcript compression in `bin/hygiene`.
-- `jq` and `git` for the project-map hook. `python3` and `ffmpeg` (with AV1: libaom and SVT-AV1) for its tools.
+- `jq` and `git` for the project-map hook and `/council`. `python3` and `ffmpeg` (with AV1: libaom and SVT-AV1) for its tools.
 - The claude.ai artifacts connector in Claude Code, so project-map can publish the map as a private page with clickable calls. Without it the map stays a local file.

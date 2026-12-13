@@ -5,10 +5,12 @@
 set -euo pipefail
 
 # Default seats: name:engine:model:effort. Engines: claude (claude -p), codex (codex exec).
+# The defaults track the newest models: claude resolves the opus and fable aliases itself,
+# and a codex model of latest-<family> resolves to the newest listed model of that family.
 default_seats=(
-  opus:claude:claude-opus-5-5:high
-  fable:claude:claude-fable-5-1:high
-  astra:codex:gpt-6-astra:xhigh
+  opus:claude:opus:high
+  fable:claude:fable:high
+  astra:codex:latest-astra:xhigh
 )
 
 # Tools a Claude seat may use. Anything else is denied in --print mode.
@@ -27,6 +29,15 @@ out=""
 brief=""
 
 die() { echo "council: $*" >&2; exit 1; }
+
+# latest-astra -> the listed gpt-*-astra model with the best catalog priority (1 is the top).
+latest_codex_model() {
+  local family=$1 slug
+  slug=$(codex debug models 2>/dev/null | jq -r --arg f "-$family" \
+    '[(.models // .)[] | select(.visibility == "list" and (.slug | endswith($f)))] | sort_by(.priority) | .[0].slug // empty') || true
+  [ -n "$slug" ] || die "no listed codex model ends in -$family (check: codex debug models)"
+  echo "$slug"
+}
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -96,9 +107,18 @@ run_seat() {
 
 pids=()
 names=()
+# Resolve every seat before any starts, so a bad seat stops the run with nothing running.
+resolved=()
 for seat in "${seats[@]}"; do
   IFS=: read -r name engine model effort <<< "$seat"
   [ -n "$name" ] && [ -n "$engine" ] && [ -n "$model" ] && [ -n "$effort" ] || die "bad seat '$seat', want name:engine:model:effort"
+  if [ "$engine" = codex ] && [[ "$model" == latest-* ]]; then model=$(latest_codex_model "${model#latest-}"); fi
+  resolved+=("$name:$engine:$model:$effort")
+done
+printf '%s\n' "${resolved[@]}" | tr ':' '\t' > "$out/seats.txt"
+
+for seat in "${resolved[@]}"; do
+  IFS=: read -r name engine model effort <<< "$seat"
   run_seat "$name" "$engine" "$model" "$effort" &
   pids+=($!)
   names+=("$name")

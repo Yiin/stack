@@ -1,6 +1,6 @@
 ---
 name: council
-description: "Put a blocked decision to a council of frontier models (Opus 5.5, Fable 5.1, GPT-6 Astra by default). Each model investigates read-only and votes, and you act on the result instead of waiting for the owner. Use when an orchestrator or long-running agent hits a decision that belongs to the owner and the owner is away, when work would otherwise stall on 'waiting for you to decide', or when the user types /council or asks to 'ask the council', 'let the models decide', or 'get a second opinion from other models' on a decision. Not for code review (interrogate) or for building an artifact (arena)."
+description: "Put a blocked decision to a council of frontier models (the newest Opus, Fable and GPT Astra by default). Each model investigates read-only and votes, and you act on the result instead of waiting for the owner. Use when an orchestrator or long-running agent hits a decision that belongs to the owner and the owner is away, when work would otherwise stall on 'waiting for you to decide', or when the user types /council or asks to 'ask the council', 'let the models decide', or 'get a second opinion from other models' on a decision. Not for code review (interrogate) or for building an artifact (arena)."
 ---
 
 # Council
@@ -44,12 +44,12 @@ In Claude Code, start it with `run_in_background` and keep working on other lane
 
 Options:
 
-- `--seat name:engine:model:effort` replaces the default seats. Repeat it once per seat. Engines: `claude` (runs `claude -p`) and `codex` (runs `codex exec`). Example: `--seat opus:claude:claude-opus-5-5:high`.
+- `--seat name:engine:model:effort` replaces the default seats. Repeat it once per seat. Engines: `claude` (runs `claude -p`) and `codex` (runs `codex exec`). Example: `--seat opus:claude:claude-opus-5-5:high`. A Codex model of `latest-<family>`, such as `latest-astra`, picks the newest listed model of that family from `codex debug models`.
 - `--with-answers <run>` adds the answers of an earlier run to the brief, for a rebuttal round.
 - `--timeout <seconds>` caps each seat. The default is 1800.
 - `--out <dir>` sets the run folder. The default is `~/.local/state/council/<time>-<brief name>/`, which only this machine can read. Under `orchestrate`, always pass `--out "${ORCHESTRATE_HOME:-$HOME/.agents/orchestrate}/projects/<project>/council/<time>-<name>"`. That folder syncs to every machine, so the owner can audit the run from anywhere.
 
-The default seats are Opus 5.5 at high, Fable 5.1 at high, and GPT-6 Astra at xhigh. They live at the top of `bin/council`.
+The default seats are the newest Opus at high, the newest Fable at high, and the newest GPT Astra at xhigh, so they move up when a new model ships. Claude resolves its `opus` and `fable` aliases, and the script resolves `latest-astra`. Each run writes the models it used to `<run>/seats.txt`. The defaults live at the top of `bin/council`.
 
 Seats run read-only: Claude seats get only read tools, and the Codex seat runs in the `read-only` sandbox. The script compares `git status` before and after and warns if a seat changed the tree.
 
