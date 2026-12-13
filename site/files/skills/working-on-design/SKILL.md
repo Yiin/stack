@@ -29,7 +29,7 @@ Identify which facets the task touches:
 - **States**: every interactive element needs hover, active, focus-visible, disabled; every view needs loading, empty, and error states.
 - **Accessibility**: WCAG AA contrast, 24px+ touch targets, keyboard reachable, `prefers-reduced-motion` respected (gentler, not zero), hover effects gated behind `@media (hover: hover) and (pointer: fine)`.
 - **Responsive**: no horizontal page scroll; wide content scrolls in its own container.
-- **Consistency beats novelty**: in an existing project, use its design system — theme tokens (shadcn CSS variables), existing components, its spacing scale. Never hardcode one-off colors or invent a parallel visual style for one feature; extend what's there. Designing from scratch with no direction is the only case where "avoid the LLM default looks" applies (cream + serif + terracotta; near-black + one acid accent; editorial hairlines) — and that's a signal to load frontend-design, not a checklist item.
+- **Consistency beats novelty**: in an existing project, use its design system — theme tokens (shadcn CSS variables), existing components, its spacing scale. Never hardcode one-off colors or invent a parallel visual style for one feature; extend what's there. Designing from scratch with no direction is the only case where "avoid the LLM default looks" applies (cream + serif + terracotta; near-black + one acid accent; editorial hairlines). Name those looks as things to avoid, and add to the list any default the first result used.
 
 ## Step 3 — Load matching layers
 
@@ -42,8 +42,8 @@ The default reason this skill gets loaded: giving each element the interaction q
 3. `~/.agents/skills-archive/apple-design/SKILL.md` when the control is gesture-driven or layered (sheets, drawers, drag).
 Visual style stays whatever the project's design system says; this layer is about behavior.
 
-### Aesthetic direction → `frontend-design` skill
-Invoke `Skill(frontend-design:frontend-design)`. Persona-driven direction for typography, color, layout, copywriting, and avoiding templated defaults. Load when designing something new or reshaping the look of something that exists.
+### Aesthetic direction → floor + tokens lookup
+No design-direction skill is installed. For new UI or a redesign, apply the floor's default-look list, then run the tokens lookup below with `--design-system`.
 
 ### Concrete tokens → ui-ux-pro-max CLI (do NOT invoke the skill)
 The `/ui-ux-pro-max` SKILL.md costs ~12k tokens and its prose is stale; its CSV data is good. Query the data directly:
@@ -58,7 +58,7 @@ python3 scripts/search.py "<query>" --domain <domain>
 python3 scripts/search.py "<query>" --stack <stack>
 ```
 
-Returns top-3 matches, token-cheap. Palettes are WCAG-checked. Treat results as a starting point that `frontend-design` taste and the project's own system override.
+Returns top-3 matches, token-cheap. Palettes are WCAG-checked. Treat results as a starting point that the project's own system overrides.
 
 ### Motion — build → read `~/.agents/skills-archive/review-animations/STANDARDS.md`
 The exact values: easing decision order and custom cubic-beziers, per-element duration budgets (UI < 300ms), spring configs, `@starting-style`, interruptibility, GPU-only properties, stagger, gesture velocity math. Use these values when writing any animation code; never approximate.
@@ -77,20 +77,18 @@ Apple's fluid-interface principles for the web: interruptible springs (damping/r
 Invoke `Skill(dataviz)` before writing any chart code, in any medium. Non-negotiable there: chart colors are validator-gated, not hand-picked, and chart/dashboard numerics use system sans even when the surrounding page has a display face.
 
 ### Artifact deliverables
-- Reviewable HTML for the user locally → `Skill(lavish)`
-- Published claude.ai artifact → `Skill(artifact-design)`
+- Published claude.ai artifact → the `claude-artifacts` server's `guide` tool, topic `design`
 
 ## Precedence when layers conflict
 
 1. Explicit user direction.
 2. The project's existing design system and tokens.
 3. `dataviz` rules inside any chart (its scope is narrow; it wins there).
-4. `frontend-design` taste for everything else visual.
-5. ui-ux-pro-max lookup results — data, not law.
+4. ui-ux-pro-max lookup results — data, not law.
 
 ## Typical flows
 
-- New feature UI → floor + frontend-design + (tokens lookup if starting from nothing) + STANDARDS.md when adding motion.
+- New feature UI → floor + (tokens lookup if starting from nothing) + STANDARDS.md when adding motion.
 - Dashboard page → floor + dataviz + tokens lookup (`--design-system`).
 - Drawer/sheet/swipe interaction → floor + apple-design + STANDARDS.md.
 - Reviewing UI changes → floor + review-animations bar for any motion in the diff.

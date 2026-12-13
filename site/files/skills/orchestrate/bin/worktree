@@ -1,33 +1,46 @@
 #!/usr/bin/env bash
 # Agent worktrees. Every lane, and every agent that edits a repo, works in its own worktree under one root,
-# never in the main checkout and never under ~/Projects.
+# never in the main checkout and never under ~/Projects. A worktree lives as long as the work it holds is open:
+# a running lane, a process in it, or an open bead.
 #
-#   worktree new <repo-path> <lane> [base-ref]   create <root>/<repo>/<lane> on branch wt/<lane> from base-ref
-#                                                (default origin/main after a fetch) and print its path
-#   worktree list                                every worktree under the root: repo, lane, landed?, dirty?
+#   worktree new <repo-path> <lane> [base-ref] [--bead <id>]
+#                                                create <root>/<repo>/<lane> on branch wt/<lane> from base-ref
+#                                                (default origin/<trunk> after a fetch), record its bead, and
+#                                                print its path
+#   worktree own <dir> <bead-id>                 record (or change) the bead that owns a worktree. Tools that
+#                                                make worktrees outside `new` call this.
+#   worktree list                                every worktree under the root: bead, branch, landed?, dirty?
 #   worktree clean [--apply] [--older-than <days>]
-#                                                remove every worktree under the root that `retire` would
-#                                                remove. Dry run without --apply. Kept worktrees show the
-#                                                reason and the days since their last commit.
+#                                                apply the lifetime rule to every worktree under the root, to
+#                                                stray agent worktrees outside ~/Projects and ~/.t3, and to the
+#                                                worktrees agent tools put inside a ~/Projects checkout: Claude
+#                                                Code's <repo>/.claude/worktrees/ and simmer's
+#                                                <repo>/.git/simmer-tmp/. Keep it when
+#                                                a running lane unit or a process works in it, or its bead is
+#                                                open. Otherwise remove it when its branch is landed in
+#                                                origin/<trunk> (as an ancestor, as the same patches, or squashed)
+#                                                and it holds no unsaved file; salvage it, then remove it, when
+#                                                its bead is closed, or it has no bead and nothing changed in it
+#                                                for <days> (default 2). Also deletes entries under the root that
+#                                                are not worktrees (lane logs, shots, dead links) after 14 idle
+#                                                days. Dry run without --apply.
 #   worktree retire <dir>                        fetch, then remove one worktree only when removing it loses
-#                                                no work: its branch is landed in origin/<trunk>, it has no
-#                                                uncommitted or untracked files, no ignored files outside
-#                                                regenerable folders (node_modules, dist, ...), and no
-#                                                process works in it. Prints "removed <dir>" or "kept <dir>
-#                                                (<reason>)". bin/lane runs it after a lane exits 0.
-#   worktree salvage <dir>                       save a dead worktree's uncommitted changes (patch plus a tar
-#                                                of untracked files and of ignored files outside regenerable
-#                                                folders) under <salvage>/<repo>/<lane>-<date>[-N]/, then remove
-#                                                the worktree. The branch stays. Prints the folder.
-#   worktree salvage-idle <days> [--apply]       salvage every worktree under the root that nobody touched for
-#                                                <days>: no file changed, no commit, no process in it. Dry run
-#                                                without --apply. Run `clean` first; it removes the landed ones.
-#   worktree strays                              worktrees of repos under ~/Projects that live outside the
-#                                                root. Each one is a rules bug: move it or salvage it.
+#                                                no work: its branch is landed, it has no uncommitted or untracked
+#                                                files, no ignored files outside regenerable folders
+#                                                (node_modules, dist, vendor, ...), and no process works in it.
+#                                                Prints "removed <dir>" or "kept <dir> (<reason>)". bin/lane runs
+#                                                it after a lane exits 0.
+#   worktree salvage <dir>                       save a worktree's uncommitted changes (patch plus a tar of
+#                                                untracked files and of ignored files outside regenerable folders)
+#                                                under <salvage>/<repo>/<lane>-<date>[-N]/, note it on the owner
+#                                                bead, then remove the worktree. The branch stays. Prints the folder.
+#   worktree strays                              worktrees of repos under ~/Projects that live outside the root.
+#                                                Each one, other than the tool folders `clean` manages, is a rules
+#                                                bug: move it or salvage it.
 #
 # Root: $ORCHESTRATE_WT_ROOT, default ~/.local/share/agent-worktrees. Salvage: $ORCHESTRATE_SALVAGE, default
-# ~/.local/state/orchestrate/salvage. Deleting a worktree folder by hand leaves git metadata behind; use
-# `clean` or `salvage`, or `git -C <repo> twig prune` (or `worktree prune`) afterwards.
+# ~/.local/state/orchestrate/salvage. The owner bead lives in <worktree git dir>/orchestrate-bead. Deleting a
+# worktree folder by hand leaves git metadata behind; use `clean` or `salvage`.
 #
 # Uses git-twig (https://twig.leostera.dev) when installed (`git twig new`, `remove`, `list`) for verified
 # copy-on-write worktrees on Btrfs, XFS (reflink=1), APFS, and ReFS, and falls back to stock `git worktree`
@@ -48,6 +61,9 @@ have_twig() {
 # The real path, so find walks a symlinked root and in_use compares it with real process working directories.
 root="$(readlink -m "${ORCHESTRATE_WT_ROOT:-$HOME/.local/share/agent-worktrees}")"
 salvage_root="${ORCHESTRATE_SALVAGE:-$HOME/.local/state/orchestrate/salvage}"
+projects="$(readlink -m "$HOME/Projects")"
+# Entries under the root that are not worktrees go after this many idle days.
+stray_file_days=14
 
 trunk_of() { # trunk branch name of the repo a worktree belongs to (origin/HEAD, else main)
   local ref
@@ -56,37 +72,80 @@ trunk_of() { # trunk branch name of the repo a worktree belongs to (origin/HEAD,
   echo "${ref:-main}"
 }
 
+main_of() { # the main checkout of a worktree's repo
+  dirname "$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)"
+}
+
+landed_in() { # true when every change on HEAD is in <upstream>: as an ancestor, as the same patches after a
+  local dir="$1" up="$2" cherry merged # rebase, or as one squash commit (merging HEAD into it changes nothing)
+  git -C "$dir" rev-parse -q --verify "$up" >/dev/null || return 1
+  git -C "$dir" merge-base --is-ancestor HEAD "$up" 2>/dev/null && return 0
+  if cherry="$(git -C "$dir" cherry "$up" HEAD 2>/dev/null)" && ! grep -q '^+' <<<"$cherry"; then return 0; fi
+  merged="$(git -C "$dir" merge-tree --write-tree "$up" HEAD 2>/dev/null | head -1)" || return 1
+  [ -n "$merged" ] && [ "$merged" = "$(git -C "$dir" rev-parse "$up^{tree}")" ]
+}
+
 status_of() { # prints "landed|unlanded clean|dirty" for a worktree path
-  local dir="$1" trunk landed dirty
-  trunk="$(trunk_of "$dir")"
-  if git -C "$dir" merge-base --is-ancestor HEAD "origin/$trunk" 2>/dev/null; then landed=landed; else landed=unlanded; fi
+  local dir="$1" landed dirty
+  if landed_in "$dir" "origin/$(trunk_of "$dir")"; then landed=landed; else landed=unlanded; fi
   if [ -z "$(git -C "$dir" status --porcelain 2>/dev/null)" ]; then dirty=clean; else dirty=dirty; fi
   echo "$landed $dirty"
 }
 
 # Sees only processes whose working directory this user may read: its own. Processes of other users and
-# inside containers stay invisible, so lanes must run as the worktree owner.
+# inside containers stay invisible, so lanes must run as the worktree owner. `clean` fills proc_cwds once.
+proc_cwds=""
 in_use() { # true when a process runs with its working directory inside the worktree (a real path)
-  local found
-  found="$(find /proc/[0-9]*/cwd -maxdepth 0 -printf '%l\n' 2>/dev/null \
-    | awk -v d="$1" '$0 == d || index($0, d "/") == 1 { print "yes"; exit }')"
-  [ -n "$found" ]
+  local cwds="$proc_cwds"
+  [ -n "$cwds" ] || cwds="$(find /proc/[0-9]*/cwd -maxdepth 0 -printf '%l\n' 2>/dev/null || true)"
+  awk -v d="$1" '$0 == d || index($0, d "/") == 1 { found = 1; exit } END { exit !found }' <<<"$cwds"
+}
+
+# Working directories of running lane units (bin/lane runs each lane as lane-<name>.service). `clean` fills it.
+lane_dirs=""
+in_lane() {
+  [ -n "$lane_dirs" ] && awk -v d="$1" '$0 == d || index($0, d "/") == 1 { found = 1; exit } END { exit !found }' <<<"$lane_dirs"
+}
+running_lane_dirs() {
+  { systemctl --user show 'lane-*' --state=active -p WorkingDirectory 2>/dev/null || true; } \
+    | sed -n 's/^WorkingDirectory=//p' | while read -r d; do [ -n "$d" ] && readlink -m "$d"; done
+}
+
+owner_file() { echo "$(git -C "$1" rev-parse --absolute-git-dir)/orchestrate-bead"; }
+bead_of() { # the bead id that owns a worktree, or nothing
+  local f
+  f="$(owner_file "$1" 2>/dev/null)" || return 0
+  if [ -f "$f" ]; then head -n 1 "$f" | tr -d '[:space:]'; fi
+}
+bd_in() { # runs bd in the repo's main checkout, then in $HOME (bead ids carry their database's prefix)
+  local main="$1" out; shift
+  for d in "$main" "$HOME"; do
+    if out="$(cd "$d" 2>/dev/null && timeout 30 bd "$@" 2>/dev/null)" && [ -n "$out" ]; then printf '%s\n' "$out"; return 0; fi
+  done
+  return 1
+}
+bead_state() { # closed | open | unknown. An unknown state keeps the worktree.
+  local s
+  s="$(bd_in "$2" show --json "$1" | jq -r 'if type == "array" then .[0].status else .status end // empty' 2>/dev/null || true)"
+  case "$s" in closed|tombstone) echo closed ;; "") echo unknown ;; *) echo open ;; esac
 }
 
 # Ignored folders and files that a build or install recreates. Any other ignored file may be work that git
 # never saw, such as a local .env or notes, so it keeps the worktree. bd recreates its runtime files in .beads/,
 # but not the rest of .beads/, which can hold an embedded issue database. The bd gate writes .beads.gate.lock and
-# .sync-head at the repo root, and husky writes .husky/_/ on every install.
-regenerable='(^|/)(node_modules|dist|build|out|coverage|target|\.turbo|\.next|\.nuxt|\.svelte-kit|\.vite|\.cache|\.parcel-cache|__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.venv|venv|test-results|playwright-report|blob-report|\.wrangler|storybook-static)(/|$)|\.(tsbuildinfo|log|pyc)$|(^|/)\.beads/(last-touched|\.local_version|\.sync-head|[^/]*\.lock)$|^(\.beads\.gate\.lock|\.sync-head)$|^\.husky/_(/|$)'
+# .sync-head at the repo root, and husky writes .husky/_/ on every install. Composer recreates vendor/ and
+# Laravel bootstrap/cache/.
+regenerable='(^|/)(node_modules|dist|build|out|coverage|target|vendor|\.turbo|\.next|\.nuxt|\.svelte-kit|\.vite|\.cache|\.parcel-cache|__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.venv|venv|test-results|playwright-report|blob-report|\.wrangler|storybook-static)(/|$)|\.(tsbuildinfo|log|pyc)$|(^|/)\.beads/(last-touched|\.local_version|\.sync-head|[^/]*\.lock)$|^(\.beads\.gate\.lock|\.sync-head)$|^\.husky/_(/|$)|^bootstrap/cache/'
 
 # Folders a build or install recreates, for the activity check. Package managers hardlink node_modules files
 # from a shared store, so any install or prune elsewhere changes their ctime; they say nothing about work.
-regenerable_dirs=(node_modules dist build out coverage target .turbo .next .nuxt .svelte-kit .vite .cache
+regenerable_dirs=(node_modules dist build out coverage target vendor .turbo .next .nuxt .svelte-kit .vite .cache
   .parcel-cache __pycache__ .pytest_cache .mypy_cache .ruff_cache .venv venv test-results playwright-report
   blob-report .wrangler storybook-static)
 
 recent_change() { # prints one path changed (mtime or ctime) within <days> outside regenerable folders
-  local dir="$1" minutes=$(($2 * 1440)) prune=() name
+  # _WT_TEST_IDLE_MINUTES: test hook only, so tests can treat a fresh worktree as idle.
+  local dir="$1" minutes="${_WT_TEST_IDLE_MINUTES:-$(($2 * 1440))}" prune=() name
   for name in "${regenerable_dirs[@]}"; do prune+=(-name "$name" -o); done
   find "$dir" -xdev -type d \( "${prune[@]}" -false \) -prune -o \( -mmin "-$minutes" -o -cmin "-$minutes" \) -print -quit
 }
@@ -105,54 +164,208 @@ unsaved_ignored_all() { # every ignored path outside regenerable folders, one pe
 }
 
 unsaved_ignored() { # up to five ignored paths outside regenerable folders, comma-separated
-  unsaved_ignored_all "$1" | head -5 | paste -sd, - || true
+  unsaved_ignored_all "$1" 2>/dev/null | head -5 | paste -sd, - || true
 }
 
-keep_reason() { # prints why a worktree must stay; prints nothing when removing it loses no work. Fetch first.
+unsaved_reason() { # prints why removing the worktree would lose work; nothing when it loses none. Fetch first.
   local dir="$1" landed dirty ignored
-  [ -f "$dir/.git" ] || { echo "not a linked worktree"; return; }
   git -C "$dir" remote get-url origin >/dev/null 2>&1 || { echo "no origin"; return; }
   git -C "$dir" rev-parse -q --verify HEAD >/dev/null || { echo "no commits"; return; }
   read -r landed dirty <<<"$(status_of "$dir")"
   [ "$landed" = landed ] || { echo "unlanded commits"; return; }
   [ "$dirty" = clean ] || { echo "uncommitted or untracked files"; return; }
   ignored="$(unsaved_ignored "$dir")"
-  [ -z "$ignored" ] || { echo "ignored files: $ignored"; return; }
+  [ -z "$ignored" ] || echo "ignored files: $ignored"
+}
+
+keep_reason() { # prints why `retire` must keep a worktree; nothing when removing it loses no work. Fetch first.
+  local dir="$1" reason
+  [ -f "$dir/.git" ] || { echo "not a linked worktree"; return; }
+  reason="$(unsaved_reason "$dir")"
+  [ -z "$reason" ] || { echo "$reason"; return; }
   # Last, so the removal follows this check as closely as possible.
   if in_use "$dir"; then echo "a process still works in it"; fi
+}
+
+make_writable() { # tests and tools leave read-only folders behind; removal fails inside them
+  chmod -R u+w "$1" 2>/dev/null || true
 }
 
 remove_worktree() { # removes a worktree and its landed branch; git/twig itself refuses dirty or locked worktrees
   local dir="$1" branch main_checkout rm_cmd
   branch="$(git -C "$dir" branch --show-current)"
-  main_checkout="$(dirname "$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir)")"
+  main_checkout="$(main_of "$dir")"
   if have_twig; then
     rm_cmd=(git -C "$main_checkout" twig remove "${dir:?}")
   else
     rm_cmd=(git -C "$main_checkout" worktree remove "${dir:?}")
   fi
-  if ! "${rm_cmd[@]}" 2>/dev/null; then
-    echo "kept    $dir (git refused to remove it)"
-    return
+  if ! "${rm_cmd[@]}" >/dev/null 2>&1; then
+    # A landed worktree that holds only regenerable ignored folders: git refuses those without --force.
+    if [ -n "${2:-}" ]; then rm_cmd+=(--force); make_writable "$dir"; fi
+    if [ -z "${2:-}" ] || ! "${rm_cmd[@]}" >/dev/null 2>&1; then
+      echo "kept    $dir (git refused to remove it)"
+      return 1
+    fi
   fi
-  [ -n "$branch" ] && git -C "$main_checkout" branch -d "$branch" >/dev/null 2>&1 || true
+  # -D: every caller checked that the branch is landed, maybe as a squash or rebase that `branch -d` misses.
+  if [ -n "$branch" ]; then git -C "$main_checkout" branch -D "$branch" >/dev/null 2>&1 || true; fi
   echo "removed $dir ($branch)"
 }
 
-each_worktree() { # prints worktree paths under the root
-  [ -d "$root" ] || return 0
-  find "$root" -mindepth 2 -maxdepth 2 -type d | while read -r dir; do
-    if [ -e "$dir/.git" ]; then echo "$dir"; fi
+salvage_rule() { # salvage_rule <repo salvage folder>: give it the 30-day .retention rule (bin/retention)
+  [ -e "$1/.retention" ] || printf 'owner: orchestrate\nkeep: days 30\nwhy: worktree salvage, the safety net for unlanded work; a bead records each salvage\n' > "$1/.retention"
+}
+
+salvage_worktree() { # salvage <dir> [reason]: prints the salvage folder; returns nonzero and removes nothing on failure
+  local dir="$1" reason="${2:-}" main_checkout out n base branch bead rm_cmd
+  [ -f "$dir/.git" ] || { echo "not a linked worktree: $dir" >&2; return 2; }
+  if in_use "$dir"; then echo "a process still works in $dir" >&2; return 1; fi
+  main_checkout="$(main_of "$dir")"
+  out="$salvage_root/$(basename "$main_checkout")/$(basename "$dir")-$(date +%Y%m%d)"
+  # Two worktrees with one lane name can die on the same day; never overwrite an earlier salvage.
+  n=1; base="$out"
+  while [ -e "$out" ]; do n=$((n + 1)); out="$base-$n"; done
+  mkdir -p "$out" || return 1
+  salvage_rule "$(dirname "$out")"
+  branch="$(git -C "$dir" branch --show-current)"
+  if [ -z "$branch" ] && git -C "$dir" rev-parse -q --verify HEAD >/dev/null; then
+    # A detached HEAD lives only in this worktree; give it a branch so its commits survive the removal.
+    branch="salvage/$(basename "$out")"
+    git -C "$dir" branch "$branch" HEAD || return 1
+  fi
+  bead="$(bead_of "$dir")"
+  {
+    echo "worktree $dir"
+    echo "branch $branch"
+    echo "head $(git -C "$dir" rev-parse -q --verify HEAD || echo none)"
+    echo "bead ${bead:-none}"
+    echo "reason ${reason:-manual}"
+    echo "saved $(date -Iseconds)"
+  } > "$out/info.txt" || return 1
+  if git -C "$dir" rev-parse -q --verify HEAD >/dev/null; then
+    git -C "$dir" diff --no-ext-diff --binary HEAD > "$out/changes.patch" || return 1
+  fi
+  # Untracked files, plus ignored files that a build does not recreate (a local .env, notes).
+  { git -C "$dir" ls-files -o --exclude-standard -z && unsaved_ignored_all "$dir" | tr '\n' '\0'; } > "$out/untracked.list0" || return 1
+  if [ -s "$out/untracked.list0" ]; then
+    tar -C "$dir" --null -T "$out/untracked.list0" -czf "$out/untracked.tgz" || { echo "tar failed; kept $dir" >&2; return 1; }
+  fi
+  if have_twig; then
+    rm_cmd=(git -C "$main_checkout" twig remove --force "${dir:?}")
+  else
+    rm_cmd=(git -C "$main_checkout" worktree remove --force "${dir:?}")
+  fi
+  make_writable "$dir"
+  "${rm_cmd[@]}" >/dev/null || return 1
+  if [ -n "$bead" ]; then
+    bd_in "$main_checkout" comments add "$bead" "Worktree $dir salvaged to $out (branch $branch kept). ${reason}" >/dev/null || true
+  fi
+  echo "$out"
+}
+
+stray_worktrees() { # linked worktrees of repos under ~/Projects that live outside the root (real paths)
+  local common list_cmd
+  if have_twig; then list_cmd=(twig list --porcelain); else list_cmd=(worktree list --porcelain); fi
+  for common in "$HOME"/Projects/*/.git; do
+    [ -d "$common" ] || continue
+    git -C "${common%/.git}" "${list_cmd[@]}" 2>/dev/null | awk '/^worktree /{print substr($0, 10)}' | tail -n +2 \
+      | while read -r dir; do
+          dir="$(readlink -m "$dir")"
+          case "$dir/" in "$root"/*) ;; *) echo "$dir ${common%/.git}" ;; esac
+        done
+  done | sort -u -k1,1 # one line per worktree: a symlinked ~/Projects alias lists it twice
+}
+
+each_worktree() { # worktree paths that `clean` manages: the root, strays outside ~/Projects and ~/.t3, and
+  # the worktrees Claude Code (<repo>/.claude/worktrees/) and simmer (<repo>/.git/simmer-tmp/) put in a checkout
+  if [ -d "$root" ]; then
+    find "$root" -mindepth 2 -maxdepth 2 -type d | while read -r dir; do
+      if [ -e "$dir/.git" ]; then echo "$dir"; fi
+    done
+  fi
+  # ~/Projects holds real checkouts, which no tool deletes. T3 Code owns ~/.t3 (see SKILL.md section 3).
+  stray_worktrees | while read -r dir repo; do
+    repo="$(readlink -m "$repo")"
+    case "$dir/" in
+      "$repo"/.claude/worktrees/*|"$repo"/.git/simmer-tmp/*) ;;
+      "$projects"/*|"$repo"/*|"$HOME"/.t3/*) continue ;;
+    esac
+    if [ -f "$dir/.git" ]; then echo "$dir"; fi
   done
+}
+
+fetched_list=""
+fetch_once() { # fetches origin once per repo during `clean`, only for worktrees that reach the landing check
+  local common
+  common="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  grep -qxF "$common" "$fetched_list" 2>/dev/null && return 0
+  echo "$common" >> "$fetched_list"
+  timeout 120 git -C "$1" fetch --quiet origin 2>/dev/null || true
+}
+
+decide() { # decide <dir> <days>: prints "<keep|remove|salvage> <reason>"
+  local dir="$1" days="$2" bead state reason
+  [ -f "$dir/.git" ] || { echo "keep not a linked worktree"; return; }
+  if in_lane "$dir"; then echo "keep a running lane unit works in it"; return; fi
+  if in_use "$dir"; then echo "keep a process works in it"; return; fi
+  bead="$(bead_of "$dir")"
+  if [ -n "$bead" ]; then
+    state="$(bead_state "$bead" "$(main_of "$dir")")"
+    [ "$state" = closed ] || { echo "keep bead $bead is $state"; return; }
+  elif [ -n "$(recent_change "$dir" "$days")" ]; then
+    echo "keep no bead, changed within ${days}d"; return
+  fi
+  fetch_once "$dir"
+  reason="$(unsaved_reason "$dir")"
+  if [ -z "$reason" ]; then echo "remove ${bead:+bead $bead closed, }landed, nothing unsaved"; return; fi
+  if [ -n "$bead" ]; then echo "salvage bead $bead closed, $reason"; else echo "salvage no bead, idle ${days}d, $reason"; fi
+}
+
+clean_root_entries() { # clean_root_entries <apply>: entries under <root>/<repo>/ that are not worktrees
+  [ -d "$root" ] || return 0
+  local minutes="${_WT_TEST_IDLE_MINUTES:-$((stray_file_days * 1440))}"
+  find "$root" -mindepth 2 -maxdepth 2 | while read -r p; do
+    [ -e "$p/.git" ] && continue
+    if [ -L "$p" ] && [ ! -e "$p" ]; then
+      why="dead link"
+    # mtime only: a bulk move or ACL change resets ctime on every file.
+    elif [ -n "$(find "$p" -mmin "-$minutes" -print -quit 2>/dev/null)" ]; then
+      echo "keep    $p (not a worktree, changed within ${stray_file_days}d)"; continue
+    elif in_use "$(readlink -m "$p")"; then
+      echo "keep    $p (not a worktree, a process works in it)"; continue
+    else
+      why="not a worktree, idle ${stray_file_days}d"
+    fi
+    # Dead links hold nothing. Other entries are often lane logs and review evidence, so move them to salvage.
+    if [ "$why" = "dead link" ]; then
+      if [ -n "$1" ]; then rm -f "${p:?}" && echo "deleted $p ($why)"; else echo "delete  $p ($why)  [dry run; pass --apply]"; fi
+    elif [ -n "$1" ]; then
+      size="$(du -sh "$p" 2>/dev/null | cut -f1 || true)"
+      out="$salvage_root/$(basename "$(dirname "$p")")/root-entries-$(date +%Y%m%d)"
+      if mkdir -p "$out" && salvage_rule "$(dirname "$out")" && mv -f "$p" "$out/"; then echo "salvaged $p ($size, $why) -> $out"; else echo "worktree: could not move $p to $out" >&2; fi
+    else
+      echo "salvage $p ($why)  [dry run; pass --apply]"
+    fi
+  done
+  if [ -n "$1" ]; then find "$root" -mindepth 1 -maxdepth 1 -type d -empty -delete 2>/dev/null || true; fi
 }
 
 cmd="${1:-list}"
 case "$cmd" in
   new)
-    repo="$(readlink -f "${2:?usage: worktree new <repo-path> <lane> [base-ref]}")"
-    lane="${3:?usage: worktree new <repo-path> <lane> [base-ref]}"
+    shift
+    bead=""; args=()
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --bead) bead="${2:?--bead needs an id}"; shift 2 ;;
+        *) args+=("$1"); shift ;;
+      esac
+    done
+    repo="$(readlink -f "${args[0]:?usage: worktree new <repo-path> <lane> [base-ref] [--bead <id>]}")"
+    lane="${args[1]:?usage: worktree new <repo-path> <lane> [base-ref] [--bead <id>]}"
     git -C "$repo" fetch --quiet origin
-    base="${4:-origin/$(trunk_of "$repo")}"
+    base="${args[2]:-origin/$(trunk_of "$repo")}"
     dir="$root/$(basename "$repo")/$lane"
     mkdir -p "$(dirname "$dir")"
     if have_twig; then
@@ -168,52 +381,68 @@ case "$cmd" in
     else
       git -C "$repo" worktree add --quiet -b "wt/$lane" "$dir" "$base"
     fi
+    if [ -n "$bead" ]; then echo "$bead" > "$(owner_file "$dir")"; fi
     echo "$dir"
+    ;;
+  own)
+    dir="$(readlink -f "${2:?usage: worktree own <dir> <bead-id>}")"
+    bead="${3:?usage: worktree own <dir> <bead-id>}"
+    [ -f "$dir/.git" ] || { echo "not a linked worktree: $dir" >&2; exit 2; }
+    echo "$bead" > "$(owner_file "$dir")"
+    echo "$dir owned by $bead"
     ;;
   list)
     each_worktree | while read -r dir; do
-      printf '%-60s %-28s %s\n' "$dir" "$(git -C "$dir" branch --show-current)" "$(status_of "$dir")"
+      bead="$(bead_of "$dir")"
+      printf '%-60s %-14s %-28s %s\n' "$dir" "${bead:--}" "$(git -C "$dir" branch --show-current)" "$(status_of "$dir")"
     done
     ;;
   clean)
     apply=""
-    older_than=0
+    older_than=2
     shift
     while [ "$#" -gt 0 ]; do
       case "$1" in
         --apply) apply=--apply; shift ;;
         --older-than)
-          [[ ${2:-} =~ ^[0-9]+$ ]] || { echo 'Expected days after --older-than.' >&2; exit 2; }
+          [[ ${2:-} =~ ^[0-9]+$ ]] && [ "$((10#$2))" -gt 0 ] || { echo 'Expected days (1 or more) after --older-than.' >&2; exit 2; }
           older_than=$((10#$2)); shift 2 ;;
         *) echo "Unknown clean option: $1" >&2; exit 2 ;;
       esac
     done
-    git_dirs_fetched=""
+    lane_dirs="$(running_lane_dirs)"
+    fetched_list="$(mktemp)"
+    trap 'rm -f "${fetched_list:?}"' EXIT
     each_worktree | while read -r dir; do
+      # Fresh process list per worktree: a lane may start between two of them.
+      proc_cwds="$(find /proc/[0-9]*/cwd -maxdepth 0 -printf '%l\n' 2>/dev/null || true)"
       branch="$(git -C "$dir" branch --show-current 2>/dev/null || true)"
-      if [ "$older_than" -gt 0 ]; then
-        # Include metadata and untracked files, so a recent checkout stays.
-        recent="$(recent_change "$dir" "$older_than")"
-        if [ -n "$recent" ]; then
-          echo "keep    $dir ($branch: activity within ${older_than}d)"
-          continue
-        fi
-      fi
-      common="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
-      case " $git_dirs_fetched " in
-        *" $common "*) ;;
-        *) git -C "$dir" fetch --quiet origin 2>/dev/null || true; git_dirs_fetched="$git_dirs_fetched $common" ;;
+      read -r action reason <<<"$(decide "$dir" "$older_than")"
+      case "$action" in
+        keep)
+          commit_time="$(git -C "$dir" log -1 --format=%ct 2>/dev/null || date +%s)"
+          echo "keep    $dir ($branch: $reason, last commit $(( ($(date +%s) - commit_time) / 86400 ))d ago)" ;;
+        remove)
+          if [ "$apply" = --apply ]; then
+            size="$(du -sh "$dir" 2>/dev/null | cut -f1 || true)"
+            if res="$(remove_worktree "$dir" force)"; then echo "$res, $size, $reason"; else echo "$res"; fi
+          else
+            echo "remove  $dir ($branch: $reason)  [dry run; pass --apply]"
+          fi ;;
+        salvage)
+          if [ "$apply" = --apply ]; then
+            size="$(du -sh "$dir" 2>/dev/null | cut -f1 || true)"
+            if out="$(salvage_worktree "$dir" "$reason" 2>&1)"; then
+              echo "salvaged $dir ($branch, $size, $reason) -> $out"
+            else
+              echo "failed  $dir ($out)"
+            fi
+          else
+            echo "salvage $dir ($branch: $reason)  [dry run; pass --apply]"
+          fi ;;
       esac
-      reason="$(keep_reason "$dir")"
-      if [ -n "$reason" ]; then
-        commit_time="$(git -C "$dir" log -1 --format=%ct 2>/dev/null || date +%s)"
-        echo "keep    $dir ($branch: $reason, last commit $(( ($(date +%s) - commit_time) / 86400 ))d ago)"
-      elif [ "$apply" = --apply ]; then
-        remove_worktree "$dir"
-      else
-        echo "remove  $dir ($branch: landed, clean)  [dry run; pass --apply]"
-      fi
     done
+    clean_root_entries "$apply"
     ;;
   retire)
     dir="$(readlink -f "${2:?usage: worktree retire <dir>}")"
@@ -223,75 +452,19 @@ case "$cmd" in
       exit 0
     fi
     reason="$(keep_reason "$dir")"
-    if [ -n "$reason" ]; then echo "kept    $dir ($reason)"; else remove_worktree "$dir"; fi
+    if [ -n "$reason" ]; then echo "kept    $dir ($reason)"; else remove_worktree "$dir" || true; fi
     ;;
   salvage)
     dir="$(readlink -f "${2:?usage: worktree salvage <dir>}")"
-    [ -e "$dir/.git" ] && [ -f "$dir/.git" ] || { echo "not a linked worktree: $dir" >&2; exit 2; }
-    if in_use "$dir"; then echo "a process still works in $dir" >&2; exit 1; fi
-    common="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir)"
-    main_checkout="$(dirname "$common")"
-    out="$salvage_root/$(basename "$main_checkout")/$(basename "$dir")-$(date +%Y%m%d)"
-    # Two worktrees with one lane name can die on the same day; never overwrite an earlier salvage.
-    n=1; base="$out"
-    while [ -e "$out" ]; do n=$((n + 1)); out="$base-$n"; done
-    mkdir -p "$out"
-    branch="$(git -C "$dir" branch --show-current)"
-    if [ -z "$branch" ]; then
-      # A detached HEAD lives only in this worktree; give it a branch so its commits survive the removal.
-      branch="salvage/$(basename "$out")"
-      git -C "$dir" branch "$branch" HEAD
-    fi
-    {
-      echo "worktree $dir"
-      echo "branch $branch"
-      echo "head $(git -C "$dir" rev-parse HEAD)"
-      echo "saved $(date -Iseconds)"
-    } > "$out/info.txt"
-    git -C "$dir" diff --no-ext-diff --binary HEAD > "$out/changes.patch"
-    # Untracked files, plus ignored files that a build does not recreate (a local .env, notes).
-    { git -C "$dir" ls-files -o --exclude-standard -z; unsaved_ignored_all "$dir" | tr '\n' '\0'; } > "$out/untracked.list0"
-    if [ -s "$out/untracked.list0" ]; then
-      tar -C "$dir" --null -T "$out/untracked.list0" -czf "$out/untracked.tgz"
-    fi
-    if have_twig; then
-      git -C "$main_checkout" twig remove --force "${dir:?}"
-    else
-      git -C "$main_checkout" worktree remove --force "${dir:?}"
-    fi
-    echo "$out"
-    ;;
-  salvage-idle)
-    days="${2:-}"
-    [[ $days =~ ^[0-9]+$ ]] && [ "$days" -gt 0 ] || { echo 'usage: worktree salvage-idle <days> [--apply]' >&2; exit 2; }
-    apply="${3:-}"
-    each_worktree | while read -r dir; do
-      branch="$(git -C "$dir" branch --show-current 2>/dev/null || true)"
-      commit_time="$(git -C "$dir" log -1 --format=%ct 2>/dev/null || echo 0)"
-      idle_days=$(( ($(date +%s) - commit_time) / 86400 ))
-      [ "$idle_days" -ge "$days" ] || continue
-      recent="$(recent_change "$dir" "$days")"
-      [ -z "$recent" ] || continue
-      if in_use "$dir"; then continue; fi
-      if [ "$apply" = --apply ]; then
-        if out="$(bash "$0" salvage "$dir" 2>&1)"; then echo "salvaged $dir ($branch) -> $out"; else echo "failed  $dir ($out)"; fi
-      else
-        echo "salvage $dir ($branch: idle ${idle_days}d)  [dry run; pass --apply]"
-      fi
-    done
+    salvage_worktree "$dir" "${3:-}"
     ;;
   strays)
-    if have_twig; then list_cmd=(twig list --porcelain); else list_cmd=(worktree list --porcelain); fi
-    for common in "$HOME"/Projects/*/.git; do
-      [ -d "$common" ] || continue
-      git -C "${common%/.git}" "${list_cmd[@]}" 2>/dev/null | awk '/^worktree /{print $2}' | tail -n +2 \
-        | while read -r dir; do
-            case "$dir/" in "$root"/*) ;; *) echo "stray   $dir (repo ${common%/.git})" ;; esac
-          done
+    stray_worktrees | while read -r dir repo; do
+      [ -e "$dir" ] && echo "stray   $dir (repo $repo)"
     done
     ;;
   *)
-    sed -n '2,26p' "$0" >&2
+    sed -n '2,48p' "$0" >&2
     exit 2
     ;;
 esac

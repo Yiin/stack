@@ -2,7 +2,10 @@
 # Daily orchestrate cleanup on one host. Runs from this synced skill, so a change here reaches every host
 # without a new install.
 #
-#   hygiene              remove landed worktrees, salvage worktrees idle for 21 days, prune lane folders
+#   hygiene              apply the worktree lifetime rule (bin/worktree clean), prune lane folders,
+#                        enforce .retention files under ~/.cache, ~/.local/state, ~/.local/share (bin/retention)
+#                        and list unowned folders there by size, then compress Claude and Codex
+#                        transcripts older than 14 days to .zst (bin/compress-transcripts, never deletes)
 #   hygiene --dry-run    print what each step would do, change nothing
 #   hygiene install      install and start the user timer orchestrate-hygiene.timer on this host
 #
@@ -12,7 +15,6 @@
 set -euo pipefail
 
 here="$(dirname "$(readlink -f "$0")")"
-idle_days=21
 self="$here/hygiene"
 
 install_units() {
@@ -20,7 +22,7 @@ install_units() {
   mkdir -p "$units"
   cat > "$units/orchestrate-hygiene.service" <<UNIT
 [Unit]
-Description=Orchestrate cleanup: landed worktrees, idle worktrees, lane media
+Description=Orchestrate cleanup: worktree lifetime rule, lane media, .retention rules
 
 [Service]
 Type=oneshot
@@ -53,21 +55,30 @@ case "${1:-}" in
   install) install_units; exit 0 ;;
   --dry-run) dry=1 ;;
   "") dry="" ;;
-  *) sed -n '2,11p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,13p' "$0" >&2; exit 2 ;;
 esac
 
 mkdir -p "$HOME/.local/state/orchestrate-hygiene"
 exec 9>"$HOME/.local/state/orchestrate-hygiene/lock"
 flock -n 9 || { echo "Another hygiene run holds the lock."; exit 0; }
 
+transcripts() {
+  # Per-file lines go to a log; the summary shows only the per-root totals.
+  local out="$HOME/.local/state/orchestrate-hygiene/transcripts.log"
+  python3 "$here/compress-transcripts" "$@" 14 "$HOME/.claude/projects" "$HOME/.codex/sessions" \
+    "$HOME/.codex/archived_sessions" > "$out"
+  grep '^compress total' "$out" || echo "compress: no transcript roots on this host"
+}
+
 echo "== $(date -u +%FT%TZ) $(hostname)"
 if [ -n "$dry" ]; then
   bash "$here/worktree" clean --older-than 2
-  bash "$here/worktree" salvage-idle "$idle_days"
   python3 "$here/lanes" prune
+  python3 "$here/retention"
+  transcripts
 else
   bash "$here/worktree" clean --older-than 2 --apply
-  # Salvage keeps the branch plus a patch and a tar of the files git does not track.
-  bash "$here/worktree" salvage-idle "$idle_days" --apply
   python3 "$here/lanes" prune --apply
+  python3 "$here/retention" --apply
+  transcripts --apply
 fi

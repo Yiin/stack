@@ -46,6 +46,7 @@ touch -d "@$((NOW - 2400))" "$work/lanes/p-stalled1.usage.json"
 cat > "$work/lanes/p-land1.usage.json" <<'EOF'
 {"running":false,"harness":"agy","model":"gemini-4-neon-high","turns":30,"peakContext":161000,"relays":0,"updatedAt":"2026-11-29T02:50:00Z"}
 EOF
+touch -d "@$((NOW - 600))" "$work/lanes/p-land1.usage.json"
 echo "[land] waiting" > "$work/lanes/p-land1.land-1.out"
 touch -d "@$((NOW - 60))" "$work/lanes/p-land1.land-1.out"
 

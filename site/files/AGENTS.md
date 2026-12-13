@@ -55,12 +55,7 @@ Leave the technicalities out by default: no file-by-file lists, no command trans
 
 ## Writing for Other Humans
 
-For any prose that outlives the conversation — documentation, guides, PR descriptions, commit messages, error messages, UI copy, changelogs — follow the pstack `unslop` skill (`~/.agents/skills/unslop/SKILL.md`), and `technical-writing` for docs: plain casual words, lede first, active voice, no puffery, no em dashes. Its numbered rules are the full AI-tell catalog for editing existing text.
-
-## Package Management
-
-- Use `bun` as the default package manager unless a project explicitly uses something else (check for lockfiles).
-- Never use `npm` in a bun project — it creates a conflicting `package-lock.json`.
+For any prose that outlives the conversation — documentation, guides, PR descriptions, commit messages, error messages, UI copy, changelogs — follow the `unslop` skill (`~/.agents/skills/unslop/SKILL.md`), and `technical-writing` (`~/.agents/skills/technical-writing/SKILL.md`; read the file, the Skill tool cannot load it) for docs: plain casual words, lede first, active voice, no puffery, no em dashes. Its numbered rules are the full AI-tell catalog for editing existing text.
 
 ## Core Principles
 
@@ -73,22 +68,18 @@ For any prose that outlives the conversation — documentation, guides, PR descr
 - **Never cut:** trust-boundary validation, error handling that prevents data loss, security, accessibility, or anything the user asked for.
 - **Act, do not stall:** execute what you can yourself. Ask for manual input only when you cannot reach or procure something. Question vague requirements and propose alternatives when the requested approach has clear downsides.
 
-## Never Estimate Effort or Time
-
-Do not give time or effort estimates for tasks ("half a day", "a few hours", "small change", "quick fix"). The estimates are systematically wrong — typically off by an order of magnitude (guessed "half a day" for what was actually ~3 minutes of agent work). If size/scope context matters for a decision, describe the *scope* concretely (files touched, operations required) rather than guessing duration. Let the user decide whether that scope is worth doing.
-
 ## Git Safety — Multiple Agents in Parallel
 
 Multiple Claude agents work concurrently in the same repos. Treat the working tree and stash as shared state, not as your own scratchpad.
 
 - **Never run destructive git commands without explicit confirmation**, even when they seem safe in isolation: `git reset --hard`, `git checkout -- <files>`, `git restore`, `git clean -fd`, `git stash drop/clear`, `git push --force`, `git branch -D`, `git rebase -i`, force-deleting tags. Another agent's uncommitted edits could be silently destroyed.
-- **Avoid `git stash` as a "let me check baseline" tool.** It captures other agents' uncommitted work too, and `git stash pop` can produce unrelated merge conflicts in files you never touched. If you need a clean checkout for comparison, use a separate worktree (`git twig new`, or `git worktree add`).
+- **Avoid `git stash` as a "let me check baseline" tool.** It captures other agents' uncommitted work too, and `git stash pop` can produce unrelated merge conflicts in files you never touched. If you need a clean checkout for comparison, use a separate worktree (`git worktree add`).
 - **Commit your own work early** to lock it in before another agent's reset cycle wipes the working tree. Do not rely on uncommitted edits surviving across more than a few minutes.
 - If you find yourself reaching for a destructive command to "clean up" a confusing state — stop and ask. The state may be another agent's work-in-progress.
 
 ## Context Management
 
-Utilize sub-agents to preserve main thread context from redundant information.
+Use a sub-agent when a task would fill the main thread with material you need only the conclusion of, such as a wide multi-file search or a long log triage. Each sub-agent re-reads what it needs and you then read its report, so do a few file reads, a handful of edits, a simple search, or a check of your own work yourself. Brief a sub-agent fully the first time, and do not redo its work once it reports.
 
 ## Use Skills for Context
 
@@ -109,6 +100,12 @@ API keys and bot tokens live in the age-encrypted store at `~/.config/tokens/tok
 
 - **caddy-local** (`~/.local/bin/caddy-local`): manages `.local` dev domains (`caddy-local add myapp 3000`). `*.local` resolves via dnsmasq (port 5354); never add `.local` entries to `/etc/hosts`.
 - **dev-hosts:** use the `use-dev-hosts` skill (`dev-hosts pick` and `dev-hosts lease`) for heavy dev or test jobs and never hard-code host names. Never start a systemd-booting container with `--privileged` (it grabs `/dev/tty1` and kills the desktop session); run it with `--cgroupns=private --tmpfs /run --tmpfs /run/lock --cap-add SYS_ADMIN` and mask `getty.target` and `console-getty.service` in the image.
+
+## Desktop Driving
+
+Agents do the end-to-end testing of their own work, and describe any live check they could not run.
+
+Never take over the owner's inputs or focus unless the owner asks for it in the current task: no pointer moves or key input on the active workspace, no change to the focused window, no new window on the workspace the owner is on. Anything that leaves those alone needs no ask: headless browsers and tests, a Chrome tab driven through the accessibility API or CDP in the background, a GUI app on a separate background workspace.
 
 ## Git
 
@@ -133,6 +130,8 @@ Prefer a literal path when you know it. This applies to scripts you write too.
 
 Never wait with `until ! pgrep -f "<pattern>"`. The loop's own shell command line contains the pattern, so `pgrep -f` matches the loop itself and it never ends. Wait on a PID (`while kill -0 "$pid"; do sleep 15; done`), on a marker line in a log file, or on the background task's completion notice. Give every wait loop a `timeout`.
 
+A command that returns "Command was manually backgrounded by user" is still running. Read its output file for progress. Call it failed only when that file shows an error or a non-zero exit.
+
 ## Project Map
 
-For long solo stretches in a repo, track progress in `.project-map/<slug>/index.html` using the `project-map` agent (pick one `<slug>` per session and update after milestones; orchestrated sessions follow `orchestrate` section 7). If `~/.claude/agent-memory/project-map/MEMORY.md` has no `style:` line, run the first map pass in the foreground so it can ask me. When I ask "where are we?", answer from `.project-map/<slug>/state.json` after updating if stale. Send open owner choices to `project-map` with 2 to 4 options, a default, and what you will work on meanwhile; continue with the default, and change course when a clicked answer arrives via `db_list` or the next map run.
+For long solo stretches in a repo, track progress in `.project-map/<slug>/index.html` using the `project-map` agent (pick one `<slug>` per session and update after milestones; orchestrated sessions follow `orchestrate` section 7). If `~/.claude/agent-memory/project-map/MEMORY.md` has no `style:` line, run the first map pass in the foreground so it can ask me. When I ask "where are we?", answer from `.project-map/<slug>/state.json` after updating if stale. Send open owner choices to `project-map` with options and a default, and continue with the default.

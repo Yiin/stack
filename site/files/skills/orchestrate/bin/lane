@@ -10,6 +10,15 @@
 # After a lane exits 0, the runner runs `worktree retire` on its worktree: it removes the worktree only when its
 # branch is landed and nothing in it is unsaved or in use, and keeps it otherwise. --keep-worktree skips this,
 # for a worktree the next phase reuses. A lane that exits nonzero always keeps its worktree.
+# Private /tmp: the agent, its fix agents and the land command see /tmp as the lane's own folder
+#   ~/.local/state/orchestrate/scratch/<lane>/ on the lane host (bwrap bind, TMPDIR=/tmp). The runner deletes it
+#   when the lane exits 0 and keeps it after a failure; the .retention file there expires it after 3 days.
+#   A worktree, out-dir, brief or lane log under /tmp stays visible at its own path. Without a working bwrap
+#   (1 s probe) the runner prints "LANE <lane>: no tmp jail: <reason>" and only sets TMPDIR to that folder.
+#   Container mode needs none of this: the container's /tmp goes with the container.
+# Disk: the usage line and <lane>.usage.json gain disk=<size> (the scratch folder at exit) and leaks=<n>/<size>
+#   (new top-level folders under ~/.cache, ~/.local/state and ~/.local/share without a .retention file, made
+#   while the lane ran). <lane>.last.md ends with a "Disk (bin/lane)" section that names them.
 # With a systemd user session, the lane runs as transient unit lane-<lane>, so a memory-pressure
 # reap of the caller's shells cannot kill it. Stop one with: systemctl --user stop lane-<lane>
 #
@@ -61,7 +70,7 @@ main() {
   brief="${2:?brief file}"; shift 2
   worktree=""; out_dir=""; host=""; keep_worktree=""; land_cmd=""; lane_log=""; retry_pause=120
   harness=""; model=""; effort=""; fix_model=""; context_ceiling=""; max_relays=""; skip_pre_land=""
-  pass=(); fix_pass=(); agent_pass=()
+  pass=(); fix_pass=(); agent_pass=(); jail=()
   helper="$(dirname "$(readlink -f "$0")")/worktree"; box=""; box_docker=""; unit_wd=""
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -105,6 +114,7 @@ main() {
   build_pass_args
   mkdir -p "$out_dir"
   brief="$(readlink -f "$brief")"; out_dir="$(readlink -f "$out_dir")"
+  out_dir_rule
   report="$out_dir/$lane.last.md"; log="$out_dir/$lane.log"
   [ -n "$lane_log" ] || { [ -f "$out_dir/$lane.log.md" ] && lane_log="$out_dir/$lane.log.md"; }
   rm -f "$out_dir/$lane.usage.json" "$out_dir/$lane".fix*.usage.json
@@ -125,14 +135,27 @@ main() {
     worktree="$(readlink -f "$worktree")"
     check_simmer "$(simmer lane --help 2>/dev/null)"
   fi
+  [ -z "$box" ] && jail_setup
   run_agent "$lane" "$brief"
   rc=$?
   [ "$rc" = 0 ] && [ -n "$land_cmd" ] && { land_flow; rc=$?; }
+  [ -z "$box" ] && disk_report "$rc"
   if [ "$rc" = 0 ] && [ -z "$keep_worktree" ]; then retire; fi
   echo "LANE $lane exit $rc"
   usage_line
   { tail -c 6000 "$report" 2>/dev/null || tail -n 30 "$log"; } && echo
+  refill_line
   return "$rc"
+}
+
+# Prints the REFILL line last, so every lane-end notification carries the refill rule (SKILL.md section 6),
+# also after the coordinator's context dropped the skill text. Counts ready beads in the caller's directory.
+refill_line() {
+  local n
+  n="$(timeout 15 bd ready --json --brief --limit 0 --exclude-type epic 2>/dev/null \
+    | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null)"
+  if [ -n "$n" ]; then n="$n ready beads (bd ready in $PWD)"; else n="bd ready gave no count in $PWD; run it in the project repo"; fi
+  echo "REFILL: a lane slot is free. $n. Before you end the turn, start a lane for each ready bead, lane follow-up and map Next item that no running lane owns and that waits on no owner decision (orchestrate SKILL.md section 6)."
 }
 
 # Builds pass (main agent) and fix_pass (fix agents after a failed land) simmer arguments.
@@ -169,6 +192,13 @@ build_pass_args() {
   fix_pass+=("${relay_args[@]}")
 }
 
+out_dir_rule() { # a new lane folder under the orchestrate state root gets the 30-day .retention rule (bin/retention)
+  local root
+  root="$(readlink -f "$HOME/.local/state/orchestrate")" || return 0
+  case "$out_dir" in "$root"/*) ;; *) return 0 ;; esac
+  [ -e "$out_dir/.retention" ] || printf 'owner: orchestrate\nkeep: days 30\nwhy: lane logs and output\n' > "$out_dir/.retention"
+}
+
 # Runs one agent: `simmer lane <brief>` writing <out-dir>/<name>.last.md, .log and .usage.json. Returns its exit code.
 run_agent() {
   local name="$1" agent_brief="$2" role="${3:-main}"
@@ -191,6 +221,7 @@ local_agent() {
 # systemd expands $NAME and ${...} in the command line, so the wrappers use only $0, $1, $@ and $?.
 in_unit() {
   local unit="$1" out="$2" err="$3" wrap args; shift 4
+  set -- "${jail[@]}" "$@"
   if [ -n "$err" ]; then
     wrap='exec 2> "$1"; shift; "$@" > "$0"'; args=("$out" "$err" "$@")
   else
@@ -217,7 +248,7 @@ retire() {
       echo "LANE $lane: worktree on $host kept ($host has no $rhelper)" >&2
     fi
   else
-    # bash, not the executable bit: Syncthing with ignorePerms resets the mode on every edit.
+    # bash, not the executable bit: a file sync tool can drop the mode on every edit.
     echo "LANE $lane: worktree $(bash "$helper" retire "$worktree" 2>&1)" >&2
   fi
 }
@@ -231,7 +262,8 @@ ready_to_land() {
 # guardrail commit right away so a fix agent resolves it in seconds instead of waiting in a land queue.
 # Returns 0 when clean/ok, 1 when it fails fast (writing $out with LAND-RESULT gate-failed <summary>).
 pre_land_check() {
-  local out="$1" attempt="$2" summary="$out_dir/$lane.preland-$attempt.summary.md"
+  local out="$1" attempt="$2"
+  local summary="$out_dir/$lane.preland-$attempt.summary.md"
   local dirty trunk base g_out g_rc
   [ -n "$skip_pre_land" ] && return 0
   on_worktree git rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
@@ -401,6 +433,106 @@ on_worktree() {
   if [ -n "$host" ] && [ -z "$box" ]; then on_host bash -c 'cd "$1" && shift && "$@"' _ "$worktree" "$@"; else (cd "$worktree" && "$@"); fi
 }
 
+# Runs a command on the lane host: here, or on --host in remote mode.
+on_lane() {
+  if [ -n "$host" ] && [ -z "$box" ]; then on_host "$@"; else "$@"; fi
+}
+
+# Makes the lane's scratch folder, notes the home folders that exist now (for the leak scan), and sets jail:
+# the command prefix that gives the lane's processes a private /tmp.
+jail_setup() {
+  local root out prc reason p paths=("$worktree") binds=()
+  lhome="$HOME"; [ -n "$host" ] && lhome="$home"
+  root="$lhome/.local/state/orchestrate/scratch"; scratch="$root/$lane"; scratch_at="${host:+$host:}$scratch"
+  on_lane bash -c 'mkdir -p "$2" && { [ -f "$1/.retention" ] || printf "%s\n" "owner: orchestrate" "keep: days 3" "why: private /tmp of each bin/lane lane; the runner deletes a lane folder when the lane exits 0" > "$1/.retention"; }' \
+    _ "$root" "$scratch" || { echo "LANE $lane: could not make $scratch_at" >&2; exit 2; }
+  leak_before="$(leak_list)"
+  out="$(on_lane timeout 1 bwrap --dev-bind / / --bind "$scratch" /tmp -- true 2>&1)"; prc=$?
+  if [ "$prc" = 0 ]; then
+    # The runner's own paths under /tmp stay visible. Nothing else from the real /tmp is needed (checked
+    # 2026-12-06 on a Linux host: ssh, systemd-run --user, docker, bd and nested bwrap work without it).
+    if [ -z "$host" ]; then
+      paths+=("$out_dir" "$(dirname "$brief")")
+      [ -n "$lane_log" ] && paths+=("$(dirname "$lane_log")")
+      [ -n "${SSH_AUTH_SOCK:-}" ] && paths+=("$(dirname "$SSH_AUTH_SOCK")")
+    fi
+    for p in "${paths[@]}"; do
+      case "$p" in /tmp/?*) binds+=(--bind "$p" "$p") ;; esac
+    done
+    jail=(bwrap --die-with-parent --dev-bind / / --bind "$scratch" /tmp "${binds[@]}" --setenv TMPDIR /tmp --)
+    jail_note="bwrap, private /tmp"
+  else
+    case "$prc" in
+      124) reason="bwrap probe took over 1 s" ;;
+      127) reason="no bwrap${host:+ on $host}" ;;
+      *) reason="bwrap failed: $(tail -n 1 <<< "$out")" ;;
+    esac
+    echo "LANE $lane: no tmp jail: $reason" >&2
+    jail=(env TMPDIR="$scratch")
+    jail_note="none ($reason); TMPDIR only"
+  fi
+}
+
+# Lists the top-level folders under the managed roots on the lane host, sorted.
+leak_list() {
+  on_lane bash -c 'find "$1/.cache" "$1/.local/state" "$1/.local/share" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | LC_ALL=C sort' _ "$lhome"
+}
+
+# After the lane: measures the scratch folder, finds leaks, deletes the folder (exit 0) or keeps it, and writes
+# disk= and leaks= into <lane>.usage.json and a "Disk (bin/lane)" section at the end of the report.
+# shortcut: the leak scan counts folders that any process made while the lane ran, so lanes that run at the same
+# time share the blame; give each lane its own scan root if that gets noisy.
+disk_report() {
+  local rc="$1" bytes new=() leaks="" state
+  bytes="$(on_lane du -sB1 "$scratch" 2>/dev/null | cut -f1)"
+  mapfile -t new < <(LC_ALL=C comm -13 <(printf '%s\n' "$leak_before") <(leak_list) | sed '/^$/d')
+  [ "${#new[@]}" -gt 0 ] && leaks="$(on_lane bash -c 'for d; do [ -e "$d/.retention" ] || printf "%s\t%s\n" "$(du -sB1 "$d" 2>/dev/null | cut -f1)" "$d"; done' _ "${new[@]}")"
+  if [ "$rc" = 0 ]; then
+    on_lane bash -c 'chmod -R u+w "$1" 2>/dev/null; rm -rf "$1"' _ "${scratch:?}"
+    state="deleted (the lane exited 0)"
+  else
+    on_lane touch "$scratch"
+    state="kept for a look (exit $rc); its .retention deletes it after 3 days"
+    echo "LANE $lane: kept scratch $scratch_at (exit $rc); it expires after 3 days" >&2
+  fi
+  printf '%s' "$leaks" | python3 -c "$disk_py" "$out_dir/$lane.usage.json" "$report" "${bytes:-0}" "$scratch_at" "$state" "$jail_note" "$lhome" \
+    || echo "LANE $lane: could not write the disk report" >&2
+}
+
+# shellcheck disable=SC2016
+disk_py='
+import json, os, sys
+usage, report, nbytes, where, state, jail, home = sys.argv[1:]
+def size(b):
+    b = int(b or 0)
+    if b < 1024: return str(b)
+    for unit in "KMGT":
+        b /= 1024
+        if b < 1024 or unit == "T": return f"{b:.1f}{unit}" if b < 10 else f"{b:.0f}{unit}"
+leaks = [line.split("\t", 1) for line in sys.stdin.read().splitlines() if "\t" in line]
+leak_bytes = sum(int(b or 0) for b, _ in leaks)
+short = lambda p: "~" + p[len(home):] if p.startswith(home + "/") else p
+data = {}
+if os.path.exists(usage):
+    try: data = json.load(open(usage))
+    except Exception: data = {}
+data.update({"disk": size(nbytes), "diskBytes": int(nbytes or 0), "leaks": f"{len(leaks)}/{size(leak_bytes)}",
+             "leakBytes": leak_bytes, "leakPaths": [short(p) for _, p in leaks]})
+with open(usage + ".tmp", "w") as f:
+    json.dump(data, f, indent=2); f.write("\n")
+os.replace(usage + ".tmp", usage)
+if os.path.exists(report):
+    lines = ["", "", "## Disk (bin/lane)",
+             f"Scratch (the lane /tmp): {where}, {size(nbytes)} at exit, {state}.", f"Tmp jail: {jail}."]
+    if leaks:
+        lines.append(f"Leaks: {len(leaks)} new folder(s) without a .retention file, {size(leak_bytes)} in all. Delete them, or give each a .retention:")
+        lines += [f"- {short(p)} ({size(b)})" for b, p in leaks]
+    else:
+        lines.append("Leaks: none (no new folder without a .retention under ~/.cache, ~/.local/state or ~/.local/share).")
+    with open(report, "a") as f:
+        f.write("\n".join(lines) + "\n")
+'
+
 # Prints "LANE <lane> usage <summary>" from the usage files of the lane agent and its fix agents.
 usage_line() {
   local files=("$out_dir/$lane.usage.json") f
@@ -413,9 +545,9 @@ for path in sys.argv[1:]:
     try:
         runs.append(json.load(open(path)))
     except Exception:
-        pass
-if not runs:
-    sys.exit(0)
+        runs.append({})
+main = runs[0]
+runs = [r for r in runs if "outputTokens" in r or "cacheReadTokens" in r]
 def compact(v):
     if v >= 1e6: return f"{v / 1e6:.1f}M" if v < 1e7 else f"{v / 1e6:.0f}M"
     if v >= 1e3: return f"{int(v / 1e3 + 0.5)}k"
@@ -425,12 +557,16 @@ out = sum(r.get("outputTokens", 0) for r in runs)
 cr = sum(r.get("cacheReadTokens", 0) for r in runs)
 turns = [r["turns"] for r in runs if r.get("turns") is not None]
 peaks = [r["peakContext"] for r in runs if r.get("peakContext") is not None]
-parts = ([f"in={compact(inp)}"] if inp >= 1000 else []) + [f"out={compact(out)}", f"cr={compact(cr)}"]
-if turns: parts.append(f"turns={sum(turns)}")
-if peaks: parts.append(f"peak={compact(max(peaks))}")
-parts.append(f"relays={sum(r.get('relays', 0) for r in runs)}")
-if len(runs) > 1: parts.append(f"fixes={len(runs) - 1}")
-print(" ".join(parts))
+parts = []
+if runs:
+    parts = ([f"in={compact(inp)}"] if inp >= 1000 else []) + [f"out={compact(out)}", f"cr={compact(cr)}"]
+    if turns: parts.append(f"turns={sum(turns)}")
+    if peaks: parts.append(f"peak={compact(max(peaks))}")
+    parts.append(f"relays={sum(r.get('relays', 0) for r in runs)}")
+    if len(runs) > 1: parts.append(f"fixes={len(runs) - 1}")
+for key in ("disk", "leaks"):
+    if key in main: parts.append(f"{key}={main[key]}")
+if parts: print(" ".join(parts))
 PY
 }
 
@@ -500,7 +636,7 @@ remote_agent() {
   rsync -a "$agent_brief" "$host:$rbase.brief.md" || { echo "LANE $lane: could not copy the brief to $host" >&2; return 2; }
   [ -n "$usage_flag" ] && extra=(--usage-out "$rbase.usage.json")
   remote_unit "lane-$name" "$rbase" '"$@" > "$0".log 2>&1' \
-    simmer lane "$rbase.brief.md" --worktree "$worktree" --out "$rbase.last.md" "${extra[@]}" "${agent_pass[@]}"
+    "${jail[@]}" simmer lane "$rbase.brief.md" --worktree "$worktree" --out "$rbase.last.md" "${extra[@]}" "${agent_pass[@]}"
   rc=$?
   rsync -a "$host:$rbase.log" "$out_dir/$name.log" 2>/dev/null || echo "LANE $lane: could not copy the log back" >&2
   rsync -a "$host:$rbase.last.md" "$out_dir/$name.last.md" 2>/dev/null || echo "LANE $lane: no report on $host" >&2
@@ -511,7 +647,7 @@ remote_agent() {
 remote_land() {
   local out="$1" err="$2" rbase="$home/$rdir/$lane.land" rc
   rsync -a "$out_dir/$lane.land.sh" "$host:$rbase.sh" || { echo "LANE $lane: could not copy the land script to $host" >&2; return 3; }
-  remote_unit "lane-$lane-land" "$rbase" '"$@" > "$0".log 2> "$0".err' bash "$rbase.sh"
+  remote_unit "lane-$lane-land" "$rbase" '"$@" > "$0".log 2> "$0".err' "${jail[@]}" bash "$rbase.sh"
   rc=$?
   rsync -a "$host:$rbase.log" "$out" 2>/dev/null
   rsync -a "$host:$rbase.err" "$err" 2>/dev/null

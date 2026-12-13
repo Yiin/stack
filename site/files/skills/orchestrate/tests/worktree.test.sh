@@ -12,6 +12,27 @@ sleepers=()
 cleanup() { for p in "${sleepers[@]}"; do kill "$p" 2>/dev/null; done; rm -rf "${work:?}"; }
 trap cleanup EXIT
 
+# A private HOME: `clean` also manages stray worktrees of ~/Projects repos, and those must be the test's own.
+export HOME="$work/home"; mkdir -p "$HOME/Projects"
+# Fake bd (bead state from $work/beads/<id>; comments to $work/bd-comments.log) and a systemctl with no user
+# session, except that `show` lists $FAKE_LANE_DIR as a running lane unit's working directory.
+mkdir -p "$work/fake" "$work/beads"
+cat > "$work/fake/bd" <<'BD'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "show --json") [ -f "$FAKE_BEADS/$3" ] || exit 1; printf '[{"id":"%s","status":"%s"}]\n' "$3" "$(cat "$FAKE_BEADS/$3")" ;;
+  "comments add") shift 2; echo "$*" >> "$FAKE_BEADS/../bd-comments.log"; echo ok ;;
+  *) exit 1 ;;
+esac
+BD
+cat > "$work/fake/systemctl" <<'SC'
+#!/usr/bin/env bash
+if [ "$2" = show ] && [ -n "${FAKE_LANE_DIR:-}" ]; then echo "WorkingDirectory=$FAKE_LANE_DIR"; exit 0; fi
+exit 1
+SC
+chmod +x "$work/fake/bd" "$work/fake/systemctl"
+export PATH="$work/fake:$PATH" FAKE_BEADS="$work/beads"
+
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_GLOBAL=/dev/null
 git init --quiet --bare -b main "$work/origin.git"
 git clone --quiet "$work/origin.git" "$work/repo" 2>/dev/null
@@ -86,8 +107,11 @@ git -C "$d" remote set-url origin "$work/missing.git"
 check "failed fetch: kept" kept "$(outcome "$d")"
 git -C "$d" remote set-url origin "$work/origin.git"
 
-# clean walks the symlinked root, removes only the landed worktree, and keeps the rest.
+# clean walks the symlinked root and removes the landed worktree. The rest have an open bead, so it keeps them.
 d="$(new sweep)"; land "$d" i.txt
+echo open > "$work/beads/t-keep"
+for kept in unlanded modified untracked dotenv folded busy; do wt own "$work/real-root/repo/$kept" t-keep >/dev/null; done
+export _WT_TEST_IDLE_MINUTES=0
 dry="$(wt clean)"
 check "clean dry run sees worktrees under a symlinked root" yes "$(grep -q "^remove  $d " <<<"$dry" && echo yes || echo no)"
 check "clean dry run removes nothing" yes "$([ -d "$d" ] && echo yes || echo no)"
@@ -97,11 +121,16 @@ check "clean --apply removes the failed-fetch worktree once fetch works" no "$([
 for kept in unlanded modified untracked dotenv folded busy; do
   check "clean --apply keeps $kept" yes "$([ -d "$work/real-root/repo/$kept" ] && echo yes || echo no)"
 done
+unset _WT_TEST_IDLE_MINUTES
 
 # salvage saves ignored files that a build does not recreate, and never overwrites an earlier salvage.
 export ORCHESTRATE_SALVAGE="$work/salvage"
+# A test fixture left a read-only folder behind (as a real project's tests once did); salvage must still remove the worktree.
+mkdir -p "$work/real-root/repo/dotenv/sealed/inner"; echo x > "$work/real-root/repo/dotenv/sealed/inner/f"
+chmod a-w "$work/real-root/repo/dotenv/sealed/inner/f" "$work/real-root/repo/dotenv/sealed/inner" "$work/real-root/repo/dotenv/sealed"
 out1="$(wt salvage "$work/real-root/repo/dotenv")"
-check "salvage removes the worktree" no "$([ -e "$work/real-root/repo/dotenv" ] && echo yes || echo no)"
+check "salvage gives the repo folder a 30-day rule" "keep: days 30" "$(grep '^keep:' "$(dirname "$out1")/.retention")"
+check "salvage removes the worktree, read-only folders too" no "$([ -e "$work/real-root/repo/dotenv" ] && echo yes || echo no)"
 check "salvage keeps the branch" wt/dotenv "$(git -C "$work/repo" branch --list wt/dotenv | tr -d ' *')"
 check "salvage tars the ignored secret file" yes "$(tar -tzf "$out1/untracked.tgz" 2>/dev/null | grep -qx '.env' && echo yes || echo no)"
 git -C "$work/repo" worktree add --quiet -b wt/dotenv-again "$work/real-root/other/dotenv" main
@@ -115,9 +144,6 @@ head="$(git -C "$work/real-root/repo/detached" rev-parse HEAD)"
 out3="$(wt salvage "$work/real-root/repo/detached")"
 check "salvage of a detached HEAD keeps its commit on a branch" "$head" "$(git -C "$work/repo" rev-parse "salvage/$(basename "$out3")" 2>/dev/null)"
 
-# salvage-idle skips worktrees with recent activity and checks its argument.
-check "salvage-idle skips recent worktrees" 0 "$(wt salvage-idle 1 | grep -c .)"
-check "salvage-idle rejects a missing day count" 2 "$(wt salvage-idle >/dev/null 2>&1; echo $?)"
 
 # bin/lane: fake simmer and a systemctl that has no user session, so the lane runs in this shell.
 mkdir -p "$work/bin" "$work/out"
@@ -175,6 +201,107 @@ out_notwig="$(PATH="$work/twig-bin:$PATH" TWIG_LOG="$twig_log" ORCHESTRATE_NO_TW
 check "ORCHESTRATE_NO_TWIG=1 bypasses git-twig" 0 "$(wc -l < "$twig_log" | tr -d ' ')"
 check "ORCHESTRATE_NO_TWIG=1 still creates worktree" yes "$([ -f "$out_notwig/.git" ] && echo yes || echo no)"
 ORCHESTRATE_NO_TWIG=1 wt retire "$out_notwig" >/dev/null
+
+# Landing by rebase or squash: the branch tip is not an ancestor of the trunk, but its changes are in it.
+d="$(new rebased)"; echo r > "$d/r.txt"; git -C "$d" add r.txt; git -C "$d" commit --quiet -m r
+git -C "$work/repo" pull --quiet origin main 2>/dev/null; echo other > "$work/repo/other.txt"; git -C "$work/repo" add other.txt
+git -C "$work/repo" commit --quiet -m other; git -C "$work/repo" cherry-pick --quiet "$(git -C "$d" rev-parse HEAD)"
+git -C "$work/repo" push --quiet origin main
+check "rebased onto the trunk (same patch): removed" removed "$(outcome "$d")"
+d="$(new squashed)"; for f in s1 s2; do echo "$f" > "$d/$f.txt"; git -C "$d" add "$f.txt"; git -C "$d" commit --quiet -m "$f"; done
+git -C "$work/repo" pull --quiet origin main 2>/dev/null; git -C "$work/repo" merge --quiet --squash "wt/squashed" >/dev/null
+git -C "$work/repo" commit --quiet -m squash; git -C "$work/repo" push --quiet origin main
+check "squash-merged into the trunk: removed" removed "$(outcome "$d")"
+check "squash-merged: branch deleted" "" "$(git -C "$work/repo" branch --list wt/squashed)"
+d="$(new halfsquash)"; for f in h1 h2; do echo "$f" > "$d/$f.txt"; git -C "$d" add "$f.txt"; git -C "$d" commit --quiet -m "$f"; done
+git -C "$work/repo" pull --quiet origin main 2>/dev/null; git -C "$work/repo" cherry-pick --quiet "$(git -C "$d" rev-parse HEAD~1)"
+git -C "$work/repo" push --quiet origin main
+check "only part of the branch in the trunk: kept" kept "$(outcome "$d")"
+
+# The lifetime rule in `clean`, in its own root. _WT_TEST_IDLE_MINUTES=0 makes every worktree idle.
+export ORCHESTRATE_WT_ROOT="$work/root2"
+new2() { # new2 <lane> [bead]: a worktree with one unlanded commit
+  local d
+  d="$(wt new "$work/repo" "$1" ${2:+--bead "$2"} 2>/dev/null)"
+  echo "$1" > "$d/$1.txt"; git -C "$d" add "$1.txt"; git -C "$d" commit --quiet -m "$1"; echo wip > "$d/wip.md"
+  echo "$d"
+}
+d_open="$(new2 open1 t-1)"; echo open > "$work/beads/t-1"
+d_closed="$(new2 closed1 t-2)"; echo closed > "$work/beads/t-2"
+d_landed="$(wt new "$work/repo" landed2 --bead t-3)"; echo closed > "$work/beads/t-3"; land "$d_landed" landed2.txt
+mkdir -p "$d_landed/vendor/pkg"; echo 1 > "$d_landed/vendor/pkg/a.php"
+d_unknown="$(new2 unknown1 t-404)"
+d_nobead="$(new2 nobead1)"
+d_fresh="$(new2 fresh1)"
+d_lane="$(new2 lane1)"
+d_proc="$(new2 proc1)"; (cd "$d_proc" && exec sleep 300) & sleepers+=($!)
+d_owned="$(new2 owned1)"; wt own "$d_owned" t-5 >/dev/null; echo in_progress > "$work/beads/t-5"
+check "new --bead records the owner" t-1 "$(cat "$(git -C "$d_open" rev-parse --absolute-git-dir)/orchestrate-bead")"
+mkdir -p "$work/root2/repo/OLD-review"; echo log > "$work/root2/repo/OLD.log"; ln -s "$work/gone" "$work/root2/repo/deadlink"
+sleep 0.2
+dry="$(_WT_TEST_IDLE_MINUTES=0 FAKE_LANE_DIR="$d_lane" wt clean)"
+check "clean dry run changes nothing" yes "$([ -d "$d_closed" ] && [ -d "$d_nobead" ] && [ -e "$work/root2/repo/OLD.log" ] && echo yes || echo no)"
+check "clean dry run names the salvage" yes "$(grep -q "^salvage $d_closed " <<<"$dry" && echo yes || echo no)"
+# The fresh worktree is not idle: run clean on it alone first, without the hook.
+fresh_line="$(wt clean | grep -F "$d_fresh ")"
+check "no bead, changed today: kept" yes "$(grep -q 'no bead, changed within 2d' <<<"$fresh_line" && echo yes || echo no)"
+mv -f "$d_fresh" "$work/fresh-aside"   # hide it from the idle run below
+applied="$(_WT_TEST_IDLE_MINUTES=0 FAKE_LANE_DIR="$d_lane" wt clean --apply)"
+mv -f "$work/fresh-aside" "$d_fresh"
+gone() { [ -e "$1" ] && echo no || echo yes; }
+check "open bead: kept" no "$(gone "$d_open")"
+check "open bead: reason names it" yes "$(grep -q "$d_open .*bead t-1 is open" <<<"$applied" && echo yes || echo no)"
+check "in_progress bead set by own: kept" no "$(gone "$d_owned")"
+check "bead state unknown (bd fails): kept" no "$(gone "$d_unknown")"
+check "running lane unit: kept" no "$(gone "$d_lane")"
+check "process inside, no bead, idle: kept" no "$(gone "$d_proc")"
+check "closed bead, landed, vendor only: removed" yes "$(gone "$d_landed")"
+check "closed bead, unlanded: removed" yes "$(gone "$d_closed")"
+salv="$(sed -n "s|^salvaged $d_closed .* -> ||p" <<<"$applied")"
+check "closed bead, unlanded: patch and untracked saved" yes "$([ -f "$salv/changes.patch" ] && tar -tzf "$salv/untracked.tgz" | grep -qx wip.md && echo yes || echo no)"
+check "closed bead, unlanded: branch kept" wt/closed1 "$(git -C "$work/repo" branch --list wt/closed1 | tr -d ' *+')"
+check "closed bead, unlanded: salvage noted on the bead" yes "$(grep -q "^t-2 .*$salv" "$work/bd-comments.log" && echo yes || echo no)"
+check "no bead, idle, unlanded: salvaged" yes "$(gone "$d_nobead")"
+check "no bead, idle: branch kept" wt/nobead1 "$(git -C "$work/repo" branch --list wt/nobead1 | tr -d ' *+')"
+root_salv="$ORCHESTRATE_SALVAGE/repo/root-entries-$(date +%Y%m%d)"
+check "old lane log in the root: moved to salvage" yes "$([ ! -e "$work/root2/repo/OLD.log" ] && [ -f "$root_salv/OLD.log" ] && echo yes || echo no)"
+check "old review folder in the root: moved to salvage" yes "$([ ! -e "$work/root2/repo/OLD-review" ] && [ -d "$root_salv/OLD-review" ] && echo yes || echo no)"
+check "dead link in the root: deleted" yes "$([ -L "$work/root2/repo/deadlink" ] && echo no || echo yes)"
+echo new > "$work/root2/repo/NEW.log"
+# A bulk move resets ctime but not mtime. The entry is still idle.
+mkdir -p "$work/root2/repo/MOVED-review"; touch -m -d '2026-01-01' "$work/root2/repo/MOVED-review"
+check "old mtime, new ctime: idle" yes "$(_WT_TEST_IDLE_MINUTES=60 wt clean | grep -q "^salvage $work/root2/repo/MOVED-review " && echo yes || echo no)"
+check "new lane log in the root: kept" yes "$(wt clean --apply >/dev/null; [ -e "$work/root2/repo/NEW.log" ] && echo yes || echo no)"
+check "clean rejects --older-than 0" 2 "$(wt clean --older-than 0 >/dev/null 2>&1; echo $?)"
+
+# Stray agent worktrees outside ~/Projects follow the same rule, and so do the worktrees Claude Code
+# (<repo>/.claude/worktrees/) and simmer (<repo>/.git/simmer-tmp/) put inside a checkout. Other worktrees
+# inside a ~/Projects checkout are only listed.
+ln -s "$work/repo" "$HOME/Projects/repo"
+ln -s "$work/repo" "$HOME/Projects/repo-alias" # a second name for the same checkout
+git -C "$work/repo" worktree add --quiet -b wt/stray1 "$work/elsewhere/stray1" main
+echo s > "$work/elsewhere/stray1/s.txt"
+git -C "$work/repo" worktree add --quiet -b wt/inproj "$work/repo/.claude/worktrees/inproj" main
+echo s > "$work/repo/.claude/worktrees/inproj/s.txt"
+git -C "$work/repo" worktree add --quiet -b wt/cc-open "$work/repo/.claude/worktrees/cc-open" main
+wt own "$work/repo/.claude/worktrees/cc-open" t-6 >/dev/null; echo open > "$work/beads/t-6"
+git -C "$work/repo" worktree add --quiet -b simmer/e-child-1 "$work/repo/.git/simmer-tmp/child-a1" main
+echo s > "$work/repo/.git/simmer-tmp/child-a1/s.txt"
+git -C "$work/repo" worktree add --quiet -b wt/other "$work/repo/scratch-wt" main
+strays="$(wt strays)"
+check "strays lists a worktree outside the root" yes "$(grep -q "^stray   $work/elsewhere/stray1 " <<<"$strays" && echo yes || echo no)"
+dry="$(_WT_TEST_IDLE_MINUTES=0 wt clean)"
+check "clean dry run names the idle Claude Code worktree" yes "$(grep -q "^salvage $work/repo/.claude/worktrees/inproj " <<<"$dry" && echo yes || echo no)"
+check "clean dry run names the idle simmer worktree" yes "$(grep -q "^salvage $work/repo/.git/simmer-tmp/child-a1 " <<<"$dry" && echo yes || echo no)"
+check "clean lists a worktree once when two ~/Projects names reach its checkout" 1 "$(grep -c "^salvage $work/repo/.claude/worktrees/inproj " <<<"$dry")"
+_WT_TEST_IDLE_MINUTES=0 wt clean --apply >/dev/null
+check "idle stray outside ~/Projects: salvaged" yes "$(gone "$work/elsewhere/stray1")"
+check "idle Claude Code worktree in a checkout: salvaged" yes "$(gone "$work/repo/.claude/worktrees/inproj")"
+check "idle Claude Code worktree: branch kept" wt/inproj "$(git -C "$work/repo" branch --list wt/inproj | tr -d ' *+')"
+check "Claude Code worktree with an open bead: kept" no "$(gone "$work/repo/.claude/worktrees/cc-open")"
+check "idle simmer worktree in .git/simmer-tmp: salvaged" yes "$(gone "$work/repo/.git/simmer-tmp/child-a1")"
+check "idle simmer worktree: branch kept" simmer/e-child-1 "$(git -C "$work/repo" branch --list simmer/e-child-1 | tr -d ' *+')"
+check "other worktree inside a ~/Projects checkout: left alone" no "$(gone "$work/repo/scratch-wt")"
 
 echo
 if [ "$failures" -eq 0 ]; then echo "all passed"; else echo "$failures failed"; exit 1; fi

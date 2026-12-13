@@ -153,6 +153,6 @@ An older layout put one map straight in `.project-map/`, with `state.json` at th
 
 ## Reply to the caller
 
-Seven lines at most: the slug, the artifact URL, the map path, the next step, each milestone's percent in one line, open calls, answers read this run, and what changed.
+Eight lines at most: the slug, the artifact URL, the map path, the next step, each milestone's percent in one line, open calls, answers read this run, and what changed.
 
 If the publish failed, end with this line, word for word: `Caller: the publish failed, run project-map again after <cause> is fixed.`

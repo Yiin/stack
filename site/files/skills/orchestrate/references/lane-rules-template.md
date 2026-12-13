@@ -19,10 +19,13 @@ Every lane follows these rules plus its brief.
 - **Remote hosts:** Use the brief's host/slot (`dev-hosts lease <host> --slot <slot>`, `unlease` after) or `dev-hosts pick --size <light|cpu|ram>` (skill `use-dev-hosts`). Never hard-code host names or pass `--arch amd64` to skip arm64 hosts.
 - **Git and process safety:** Never touch the main checkout or another lane's worktree. No destructive git (`reset --hard`, `checkout --`, `restore`, `clean`, `stash`, `branch -D`, force push, `git add -A`/`.`). Add files by name. Quote/guard destructive paths: `"${dir:?}/${name:?}"`. Never kill processes you did not start (`pkill`, `killall`, `kill -g`, negative PIDs, `-f`).
 - **Secrets:** Never print tokens, `.env` files, keys, or realistic fake secrets (use counts/hashes/names).
+- **No just-in-case files:** Keep no DB snapshots, dumps, or copies after the lane; put repro steps in a bead instead. Durable output goes only to commits, beads, the lane log, and review pages.
+- **Bad patterns:** Do not copy a bad pattern you find in the code: file a bead, and when cheap add a guardrail check that fails on it.
+- **Private /tmp:** Your /tmp is private and deleted at exit; write nothing you need later there.
 - **Beads and handoff:** Claim beads, close with the commit SHA, file one bead per real follow-up. Commit early and keep the lane log current for relays and fix agents. Follow any `SIMMER RELAY:` message immediately.
 
 ## Where you work
-- Repo: <path>, trunk <name>. Worktree: `~/.local/share/agent-worktrees/<repo>/<lane>`, branch `wt/<lane>` (create via `bin/worktree new <repo> <lane>` if missing; uses `git twig` copy-on-write worktrees when installed). For any extra/throwaway worktree created by hand, prefer `git -C <repo> twig new --detach <dir> <ref>` (without `--quiet`) and remove with `git twig remove`.
+- Repo: <path>, trunk <name>. Worktree: `~/.local/share/agent-worktrees/<repo>/<lane>`, branch `wt/<lane>` (create via `bin/worktree new <repo> <lane> --bead <bead>` if missing; uses `git twig` copy-on-write worktrees when installed). For any extra/throwaway worktree created by hand, prefer `git -C <repo> twig new --detach <dir> <ref>` (without `--quiet`) and remove with `git twig remove`.
 - Repo `AGENTS.md` / `CLAUDE.md` apply in full. Protected paths: <list>.
 
 ## Gates

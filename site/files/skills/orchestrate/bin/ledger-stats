@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""Summarize routing-ledger.tsv pass rates, token costs, relays, and dominated models,
+"""Summarize the routing ledger's pass rates, token costs, relays, and dominated models,
 or append a validated 11-column row.
+
+Each machine appends to its own routing-ledger.<hostname>.tsv, so a file sync never
+sees two machines write one file. Stats read routing-ledger.tsv (history before the
+split) and every routing-ledger.*.tsv, and skip sync-conflict copies a file sync tool leaves.
+--ledger FILE reads or appends that one file only.
 
 Usage:
   ledger-stats [--ledger FILE] [--days N] [--project P] [--role R] [--harness H] [--by-role] [--min-runs N]
@@ -15,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
 import re
+import socket
 import sys
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")
@@ -22,9 +28,18 @@ OUTCOMES = {"pass", "rework", "fail", "stopped", "blocked", "request_changes"}
 HARNESSES = {"claude", "codex", "agy", "antigravity", "omp", "t3", "kimi", "opencode", "pi", "gemini"}
 
 
-def default_ledger() -> Path:
-    home = os.environ.get("ORCHESTRATE_HOME") or os.path.expanduser("~/.agents/orchestrate")
-    return Path(home) / "routing-ledger.tsv"
+def orchestrate_home() -> Path:
+    return Path(os.environ.get("ORCHESTRATE_HOME") or os.path.expanduser("~/.agents/orchestrate"))
+
+
+def host_ledger() -> Path:
+    return orchestrate_home() / f"routing-ledger.{socket.gethostname().split('.')[0]}.tsv"
+
+
+def all_ledgers() -> list[Path]:
+    home = orchestrate_home()
+    files = [home / "routing-ledger.tsv"] + sorted(home.glob("routing-ledger.*.tsv"))
+    return [f for f in files if f.is_file() and ".sync-conflict-" not in f.name]
 
 
 def split_model_effort(model: str, effort: str) -> tuple[str, str]:
@@ -198,7 +213,7 @@ def cmd_append(args: argparse.Namespace, ledger: Path) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(add_help=True)
-    ap.add_argument("--ledger", type=Path, default=default_ledger())
+    ap.add_argument("--ledger", type=Path, default=None)
     ap.add_argument("--days", type=int, default=14, help="Lookback window in days (0 = all time)")
     ap.add_argument("--project", default="")
     ap.add_argument("--role", default="")
@@ -217,10 +232,12 @@ def main() -> int:
     args = ap.parse_args()
 
     if args.append:
-        return cmd_append(args, args.ledger)
+        return cmd_append(args, args.ledger or host_ledger())
 
-    if not args.ledger.exists():
-        print(f"No ledger at {args.ledger}")
+    ledgers = [args.ledger] if args.ledger else all_ledgers()
+    ledgers = [f for f in ledgers if f.exists()]
+    if not ledgers:
+        print(f"No ledger at {args.ledger or orchestrate_home()}")
         return 0
 
     cutoff = ""
@@ -232,7 +249,8 @@ def main() -> int:
     uncosted = 0
     total_rows = 0
 
-    for raw in args.ledger.read_text(encoding="utf-8", errors="replace").splitlines():
+    lines = [ln for f in ledgers for ln in f.read_text(encoding="utf-8", errors="replace").splitlines()]
+    for raw in lines:
         if not raw.strip() or raw.startswith("date\t"):
             continue
         cols = raw.split("\t")

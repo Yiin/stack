@@ -1,7 +1,7 @@
 # stack
 
 Source for https://stack.yiin.dev: an explainer page plus a download of the agent stack
-(AGENTS.md, /orchestrate, lane skills: best-effort, working-on-design, council, and project-map).
+(AGENTS.md, /orchestrate, helper skills: best-effort, working-on-design, council, be-ambitious, be-delusional, unslop, and project-map).
 
 - `site/index.html` is the page.
 - `site/files/` holds the shared files. They are copies, with personal details removed.

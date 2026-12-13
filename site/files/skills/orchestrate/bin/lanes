@@ -26,9 +26,10 @@ from urllib.parse import unquote
 
 HOME = Path.home()
 DEFAULT_ROOTS = [
-    "~/.local/state/orchestrate/lanes",  # bin/lane --out-dir and coordinator lane folders
+    "~/.local/state/orchestrate/*",  # lanes/ (bin/lane --out-dir) and coordinator folders; not SKIP below
     "~/.agents/orchestrate/projects",  # project folders; lane output must not land here
 ]
+SKIP = {"salvage", "scratch"}  # worktree salvage and lane /tmp: bin/retention owns them, prune never edits them
 SYNCED = (HOME / ".agents").resolve()
 MEDIA = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".webm", ".mp4", ".mov", ".mkv"}
 PAGES = {".html", ".htm", ".md"}
@@ -50,6 +51,8 @@ def roots():
     for pattern in patterns:
         for match in sorted(glob.glob(os.path.expanduser(pattern))):
             real = Path(match).resolve()
+            if Path(match).name in SKIP:
+                continue
             if real.is_dir() and real not in found:
                 found.append(real)
     return found

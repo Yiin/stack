@@ -54,5 +54,13 @@ check "small log stays as is" yes "$(exists "$r/small.log")"
 check "brief stays" yes "$(exists "$r/brief.md")"
 check "bad option exits 2" 2 "$(lanes prune --older-than x >/dev/null 2>&1; echo $?)"
 
+# Default roots: every folder under the orchestrate state root except salvage and scratch
+o="$work/orch"; mkdir -p "$o/coord" "$o/salvage" "$o/scratch"
+for f in coord salvage scratch; do echo x > "$o/$f/raw.png"; touch -d '30 days ago' "$o/$f/raw.png"; done
+s2="$work/home2"; mkdir -p "$s2/.local/state"; ln -s "$o" "$s2/.local/state/orchestrate"
+HOME="$s2" ORCHESTRATE_LANE_ROOTS= python3 "$here/../bin/lanes" prune --apply >/dev/null
+check "default roots: coordinator folder pruned" no "$(exists "$o/coord/raw.png")"
+check "default roots: salvage and scratch untouched" "yes yes" "$(exists "$o/salvage/raw.png") $(exists "$o/scratch/raw.png")"
+
 echo
 if [ "$failures" -eq 0 ]; then echo "all passed"; else echo "$failures failed"; exit 1; fi

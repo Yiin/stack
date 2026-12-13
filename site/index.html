@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent Kitchen</title>
-<meta name="description" content="How I run coding agents: one orchestrator per project, three lane skills, one live project map, and one rules file. Shared for ideas: take what helps and make it yours.">
+<meta name="description" content="How I run coding agents: one orchestrator per project, five helper skills, one live project map, and one rules file. Shared for ideas: take what helps and make it yours.">
 <meta property="og:title" content="Agent Kitchen">
 <meta property="og:description" content="One orchestrator per project. How I run coding agents, shared for ideas.">
 <meta property="og:image" content="https://stack.yiin.dev/img/hero.webp">
@@ -184,6 +184,9 @@ code,.mono{font-family:var(--mono);font-size:.86em}
 .sk-best{background:var(--plan);color:var(--plan-ink)}
 .sk-design{background:var(--cook);color:var(--cook-ink)}
 .sk-council{background:var(--epic);color:var(--epic-ink)}
+.sk-ambitious{background:var(--map);color:var(--map-ink)}
+.sk-delusional{background:var(--orch);color:var(--orch-ink)}
+.skill-card .credit{font-size:13px;opacity:.82}
 
 /* ---------- project-map: mini map ---------- */
 .mini{background:#17151f;color:#ecebf2;border-radius:18px;padding:16px;margin-top:16px;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:10px}
@@ -413,9 +416,9 @@ workflow. Keep what already works. Skip what we do not need.</pre>
         </a>
         <span class="arrow" aria-hidden="true">+</span>
         <a class="s-skills" href="#lane-skills">
-          <div class="t"><svg class="icon"><use href="#i-wrench"/></svg>Lane skills</div>
-          <div class="d">Loaded when a lane or call needs them</div>
-          <div class="s-tags"><span>/best-effort</span><span>/working-on-design</span><span>/council</span></div>
+          <div class="t"><svg class="icon"><use href="#i-wrench"/></svg>Helper skills</div>
+          <div class="d">Loaded when a lane, a call, or I need them</div>
+          <div class="s-tags"><span>/best-effort</span><span>/working-on-design</span><span>/council</span><span>/be-ambitious</span><span>/be-delusional</span></div>
         </a>
       </div>
       <a class="s-floor" href="#agents-md"><div class="t"><svg class="icon"><use href="#i-file"/></svg>AGENTS.md</div><div class="d">The floor. Every agent stands on these rules.</div></a>
@@ -460,8 +463,9 @@ workflow. Keep what already works. Skip what we do not need.</pre>
         <li>A watchdog checks every minute and wakes the head chef only for something new: a stuck lane, a deploy, low memory, or runaway context.</li>
         <li>One status command prints every active and recent lane in under 25 lines, flagging silent lanes as stalled.</li>
         <li>Each lane gets a copy-on-write worktree via <code>git twig</code> so parallel checkouts share unchanged files on disk (falls back to stock <code>git worktree</code> where reflinks are unavailable).</li>
-        <li>Every night a cleanup removes finished worktrees, saves abandoned ones as patches, and deletes unused screenshots.</li>
-        <li>Chat stays quiet: state updates and open calls go to the project map, and each turn ends with one or two sentences saying what now works in product words.</li>
+        <li>A worktree lives exactly as long as its work is open: a running lane, a process in it, or an open issue. Every night a cleanup removes landed worktrees, saves abandoned ones as patches, deletes unused screenshots, and applies each cache folder's own <code>.retention</code> rule. Old transcripts get compressed, never deleted.</li>
+        <li>Each lane gets its own private <code>/tmp</code>, deleted when the lane succeeds. At exit the runner names any new cache folder the lane left with no keep rule, so the tool that leaked it gets fixed.</li>
+        <li>The project map is the only report. Every state change and open call goes there, and each turn ends with one or two sentences saying what now works in product words.</li>
       </ul>
     </div>
 
@@ -502,6 +506,9 @@ workflow. Keep what already works. Skip what we do not need.</pre>
       <a href="files/skills/orchestrate/bin/lane-container"><svg class="icon"><use href="#i-terminal"/></svg>locked-box lane</a>
       <a href="files/skills/orchestrate/bin/lane-status"><svg class="icon"><use href="#i-terminal"/></svg>lane status</a>
       <a href="files/skills/orchestrate/bin/hygiene"><svg class="icon"><use href="#i-terminal"/></svg>nightly cleanup</a>
+      <a href="files/skills/orchestrate/bin/worktree"><svg class="icon"><use href="#i-terminal"/></svg>worktree tool</a>
+      <a href="files/skills/orchestrate/bin/ledger-stats"><svg class="icon"><use href="#i-terminal"/></svg>ledger stats</a>
+      <a href="files/skills/orchestrate/bin/release-lock"><svg class="icon"><use href="#i-lock"/></svg>release lock</a>
     </div>
   </div>
 </section>
@@ -509,8 +516,8 @@ workflow. Keep what already works. Skip what we do not need.</pre>
 <!-- ================= LANE SKILLS ================= -->
 <section class="block" id="lane-skills">
   <div class="kicker">Helper skills</div>
-  <h2>Loaded when a lane needs them</h2>
-  <p class="lede">I rarely run these by hand. The orchestrator attaches them to briefs or calls them automatically when the job calls for it.</p>
+  <h2>Loaded when the job needs them</h2>
+  <p class="lede">The orchestrator attaches the first three to briefs, or calls them when the job needs them. I type the last two myself, most days, when a task feels too tame.</p>
   <div class="skills-grid">
     <div class="skill-card sk-best">
       <h3><svg class="icon"><use href="#i-search"/></svg>/best-effort</h3>
@@ -529,7 +536,7 @@ workflow. Keep what already works. Skip what we do not need.</pre>
       <p>A thin router for interface work. It classifies the task and loads only the matching design layer instead of dumping every rule into context.</p>
       <ul>
         <li>Always-on floor: interactive states, WCAG AA contrast, keyboard nav, reduced motion, responsive layout.</li>
-        <li>Routes to the exact layer needed: control UX, design tokens, visual direction, motion, or charts.</li>
+        <li>Routes to the exact layer needed: control UX, design tokens, motion, gesture physics and depth, or charts.</li>
         <li>Keeps existing design systems consistent instead of inventing one-off styles.</li>
       </ul>
       <div class="files"><a href="files/skills/working-on-design/SKILL.md"><svg class="icon"><use href="#i-file"/></svg>working-on-design/SKILL.md</a></div>
@@ -549,6 +556,30 @@ workflow. Keep what already works. Skip what we do not need.</pre>
         <a href="files/skills/council/references/brief-template.md"><svg class="icon"><use href="#i-file"/></svg>brief template</a>
       </div>
     </div>
+    <div class="skill-card sk-ambitious">
+      <h3><svg class="icon"><use href="#i-up"/></svg>/be-ambitious</h3>
+      <div class="when">same task, higher bar</div>
+      <p>Makes a task deeper, not bigger. Before it starts, it asks how a top pro in that field would do the same job, then does it that way.</p>
+      <ul>
+        <li>Names the moves a pro would make that you did not ask for.</li>
+        <li>Starts from raw sources: the logs, the dataset, the filing, not a summary.</li>
+        <li>Picks a check that is neither it nor you, like a test suite or real data, and reports pass or fail.</li>
+      </ul>
+      <p class="credit">Adapted from <a href="https://github.com/DannyMac180/skills">DannyMac180/skills</a> (MIT), after a prompt by Felix Rieseberg. My change: it does the deeper task itself instead of handing back a rewritten prompt.</p>
+      <div class="files"><a href="files/skills/be-ambitious/SKILL.md"><svg class="icon"><use href="#i-file"/></svg>be-ambitious/SKILL.md</a></div>
+    </div>
+    <div class="skill-card sk-delusional">
+      <h3><svg class="icon"><use href="#i-spark"/></svg>/be-delusional</h3>
+      <div class="when">10x targets, hard guardrail</div>
+      <p>Pushes a tame ask 10 to 100 times further on the same axis, and pairs it with one rule it may not break.</p>
+      <ul>
+        <li>Picks one lever: 100x faster, half the code deleted, every past bug turned into a test, or every invariant proven.</li>
+        <li>Locks the push to a hard invariant, such as zero test regressions, and a measured proof bar.</li>
+        <li>Measures the baseline first. If it hits a real wall, it stops and shows the evidence instead of faking a win.</li>
+      </ul>
+      <p class="credit">Adapted from <a href="https://github.com/DannyMac180/skills">DannyMac180/skills</a> (MIT), after a post by Lauren Tan. My change: it does the raised task itself instead of handing back a rewritten prompt.</p>
+      <div class="files"><a href="files/skills/be-delusional/SKILL.md"><svg class="icon"><use href="#i-file"/></svg>be-delusional/SKILL.md</a></div>
+    </div>
   </div>
 </section>
 
@@ -562,10 +593,11 @@ workflow. Keep what already works. Skip what we do not need.</pre>
       <h3><svg class="icon"><use href="#i-redo"/></svg>Logins switch on their own</h3>
       <ul>
         <li>I have more than one Claude login. A timer checks the limits of each one every 5 minutes.</li>
-        <li>When the active login has 2% or less left in its weekly window, or then its 5-hour window, the timer switches.</li>
-        <li>The next login must have more than 2% left in both windows. Of those, the one whose weekly window resets first wins, so its unused share is not lost.</li>
+        <li>A login counts as healthy with more than 2% left in its weekly window and more than 5% in its 5-hour window. The 5-hour window drains fast under many lanes, so it gets the wider margin.</li>
+        <li>Of the healthy logins, the one whose weekly window resets first wins, so its unused share is not lost. The timer moves to it even when the current login still has room.</li>
+        <li>When no login is healthy, it stays on the current one while that one has any usage left. Otherwise it picks the login with the most left.</li>
         <li>The switch writes the new login into Claude Code's credentials file. Running sessions and lanes read it and carry on.</li>
-        <li>When every login is low, it sends one desktop notice and stays put.</li>
+        <li>When every login is at 0%, it sends one desktop notice and parks on the login that frees up first.</li>
       </ul>
       <div class="viz" role="img" aria-label="Example: login A has 2 percent left and is switched away from. Login B has 40 percent left and resets in 1 day. Login C has 65 percent left and resets in 5 days. B is picked because it resets first.">
         <div class="acct"><b>A</b><span class="meter"><i style="width:2%;background:#ff8b98"></i></span><small>2% · active</small></div>
@@ -581,7 +613,8 @@ workflow. Keep what already works. Skip what we do not need.</pre>
         <li>A base rulebook maps each kind of lane, such as review, feature or design, to a model and an effort level.</li>
         <li>The head chef rates each lane by complexity and by the cost of failure. Effort starts at medium, low for mechanical work, high for design and releases. The top levels need a written reason.</li>
         <li>A lane that fails runs again fresh, one effort level higher or on the next model. It never jumps straight to the top.</li>
-        <li>Every checked lane adds one line to a ledger: kind, engine, model, effort, attempt, outcome.</li>
+        <li>Every checked lane adds one line to a ledger: kind, engine, model, effort, attempt, outcome, and the tokens it spent. Each machine keeps its own ledger file, so file sync never merges two writers.</li>
+        <li>A stats script flags any model and effort pair that passes less often and costs more than a peer. The head chef drops it at once.</li>
         <li>Two fails or reworks for one kind, model and effort: start that kind higher, or change model. Three passes in a row: try one level lower, or a cheaper model.</li>
         <li>A pattern in one project goes into that project's rules. A pattern in two or more goes into my own rules. Each change is dated, cites its ledger lines, and goes away when new lines disprove it.</li>
         <li>Rules I write myself beat learned ones. The head chef never overrides them.</li>
@@ -596,7 +629,7 @@ workflow. Keep what already works. Skip what we do not need.</pre>
         <div class="verdict">2 × rework → new rule: review starts at high.</div>
       </div>
       <p class="side">Big choices come from blind tests. Several models do the same task, hidden tests and a judge from another model family score them, and the winner becomes the default. Cost means my scarcest usage, so a lane goes to the cheaper engine when quality is close.</p>
-      <div class="files"><a href="files/skills/orchestrate/references/routing-rules.md"><svg class="icon"><use href="#i-file"/></svg>routing rulebook</a><a href="files/skills/orchestrate/SKILL.md"><svg class="icon"><use href="#i-file"/></svg>orchestrate SKILL.md, section 4</a></div>
+      <div class="files"><a href="files/skills/orchestrate/references/routing-rules.md"><svg class="icon"><use href="#i-file"/></svg>routing rulebook</a><a href="files/skills/orchestrate/SKILL.md"><svg class="icon"><use href="#i-file"/></svg>orchestrate SKILL.md, section 4</a><a href="files/skills/orchestrate/bin/ledger-stats"><svg class="icon"><use href="#i-terminal"/></svg>ledger stats</a></div>
     </div>
   </div>
 </section>
@@ -651,7 +684,7 @@ workflow. Keep what already works. Skip what we do not need.</pre>
   <div>
     <h2>project-map</h2>
     <p class="tag">the board on the wall · the default report</p>
-    <p class="what">A helper agent draws one live page per project or stream: how far each milestone is, what needs your call, and proof of what works. Chat stays quiet because everything lives here:</p>
+    <p class="what">A helper agent draws one live page per orchestration, plus a hub page that links them all: how far each milestone is, what needs your call, and proof of what works. Chat stays quiet because everything lives here:</p>
 
     <div class="mini" role="img" aria-label="Example of the page project-map draws: three milestones with their own progress bars (Setup done, Payments 64 percent, Beta 20 percent), one open question with clickable answers and a default, and a proof screenshot with a bar for the days it has left.">
       <div class="mbox">
@@ -709,7 +742,7 @@ workflow. Keep what already works. Skip what we do not need.</pre>
       <div class="stamps">
         <div class="stampx"><i><svg class="icon"><use href="#i-chat"/></svg></i>Verdict first, short sentences</div>
         <div class="stampx"><i><svg class="icon"><use href="#i-timer"/></svg></i>30-second session reports</div>
-        <div class="stampx"><i><svg class="icon"><use href="#i-clockoff"/></svg></i>Never guess how long</div>
+        <div class="stampx"><i><svg class="icon"><use href="#i-wrench"/></svg></i>Smallest complete change</div>
         <div class="stampx"><i><svg class="icon"><use href="#i-branch"/></svg></i>No destructive git</div>
         <div class="stampx"><i><svg class="icon"><use href="#i-ticket"/></svg></i>Track work in <code>bd</code></div>
         <div class="stampx"><i><svg class="icon"><use href="#i-stop"/></svg></i>Guard every <code>rm</code></div>
@@ -739,8 +772,9 @@ workflow. Keep what already works. Skip what we do not need.</pre>
     <div class="term-bar"><i style="background:#ff6b6b"></i><i style="background:#f2c46b"></i><i style="background:#7fd8a8"></i><button class="copy" type="button" data-copy="cmd"><svg class="icon"><use href="#i-copy"/></svg><span>Copy</span></button></div>
 <pre id="cmd"><span class="c"># download and unpack</span>
 curl -fsSL https://stack.yiin.dev/stack.tar.gz | tar -xz
-mkdir -p ~/.claude/skills ~/.claude/agents ~/.agents/hooks ~/.agents/tools
-cp -rf stack/skills/* ~/.claude/skills/
+mkdir -p ~/.agents/skills ~/.claude/skills ~/.claude/agents ~/.agents/hooks ~/.agents/tools
+cp -rf stack/skills/* ~/.agents/skills/
+for d in stack/skills/*/; do n=$(basename "$d"); ln -sfn "$HOME/.agents/skills/${n:?}" "$HOME/.claude/skills/${n:?}"; done
 cp -f stack/agents/* ~/.claude/agents/
 cp -rf stack/tools/project-map ~/.agents/tools/
 cp -f stack/hooks/project-map-guard.sh ~/.agents/hooks/
@@ -754,13 +788,13 @@ curl -fsSL https://raw.githubusercontent.com/Yiin/simmer/main/scripts/install.sh
     <a class="need" href="https://github.com/gastownhall/beads"><i style="background:var(--plan);color:var(--plan-ink)"><svg class="icon"><use href="#i-ticket"/></svg></i><span><span class="req">my pick</span><b>bd (beads)</b><small>Issue tracker. The skills call it. Your agent can swap in yours.</small></span></a>
     <a class="need" href="https://github.com/Yiin/simmer"><i style="background:var(--cook);color:var(--cook-ink)"><svg class="icon"><use href="#i-pot"/></svg></i><span><span class="req">my pick</span><b>simmer + bun</b><small>Runs headless /orchestrate lanes on Claude Code, Codex, agy, omp, Gemini CLI, Kimi, OpenCode or Crush.</small></span></a>
     <a class="need" href="https://twig.leostera.dev"><i style="background:var(--map);color:var(--map-ink)"><svg class="icon"><use href="#i-branch"/></svg></i><span><span class="req">optional</span><b>git-twig</b><small>Copy-on-write Git worktrees for /orchestrate lanes. Falls back to stock git worktree without it.</small></span></a>
-    <a class="need" href="https://github.com/Yiin/pstack"><i style="background:var(--orch);color:var(--orch-ink)"><svg class="icon"><use href="#i-palette"/></svg></i><span><span class="req">optional</span><b>unslop</b><small>Writing rules for the map's words</small></span></a>
+    <a class="need" href="files/skills/unslop/SKILL.md"><i style="background:var(--orch);color:var(--orch-ink)"><svg class="icon"><use href="#i-palette"/></svg></i><span><span class="req">included</span><b>unslop</b><small>Writing rules the map runs on all its text</small></span></a>
   </div>
   <div class="caption"><a href="files/">browse every file</a> · <a href="files/README.md">plain-text install notes</a></div>
 </section>
 
 </main>
-<footer>Last updated on <time datetime="2026-12-09">9 December 2026</time> · the files change often, download again for the latest</footer>
+<footer>Last updated on <time datetime="2026-12-13">13 December 2026</time> · the files change often, download again for the latest</footer>
 
 <script>
 (function(){

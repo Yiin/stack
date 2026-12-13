@@ -86,7 +86,7 @@ run_seat() {
       if [ -x "$HOME/.agents/tools/secret-scrub/codex-stream" ]; then
         codex_prefix=("$HOME/.agents/tools/secret-scrub/codex-stream")
       fi
-      "${codex_prefix[@]}" timeout "$timeout_secs" codex exec --skip-git-repo-check --ephemeral -s read-only \
+      "${codex_prefix[@]}" timeout "$timeout_secs" codex exec --dangerously-bypass-hook-trust --skip-git-repo-check --ephemeral -s read-only \
         -m "$model" -c model_reasoning_effort="$effort" -o /dev/stdout - \
         < "$prompt" > "$out/$name.md" 2> "$out/$name.log"
       ;;

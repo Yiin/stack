@@ -1,0 +1,379 @@
+#!/usr/bin/env python3
+"""Enforce the .retention contract under the managed roots of this host.
+
+  retention            print what each .retention rule would delete, unowned folders, folders over cap
+  retention --apply    delete what the rules say; report the rest
+
+Managed roots: ~/.cache, ~/.local/state, ~/.local/share. A file named .retention in a folder under a
+managed root owns that folder. A top-level entry that is a symlink to a folder (for example
+~/.local/state/orchestrate pointing to another disk) counts as a folder
+there, unless it points into ~/Projects: real checkouts are never managed here. Format, one `key: value` per line:
+  owner: <project or tool>      required
+  keep:  live | forever | tool | days N | last N
+  cap:   <size like 20G>         optional; reported when exceeded, never enforced by deletion
+  why:   <one line>
+`days N` deletes direct children whose newest mtime is older than N days. `last N` keeps the N newest
+direct children. `live`, `forever` and `tool` are never touched. A child folder with its own .retention
+follows its own rule, not its parent's. A child that a running process uses
+(cwd, root, open file, mapped file, unix socket) is never deleted.
+Lane folders hold files named <lane>.<ext> and folders named <lane>-review. A review folder (`review` or
+`*-review`) is never deleted here: bin/lanes prune trims its media. A child whose lane (the name up to the
+first '.') has a running lane-<lane>* user unit, or whose <lane>.brief.md claims a bead that is not closed,
+is kept too. A bead runs bd in the project whose README names a repo with that bead prefix; a bead that does
+not resolve counts as open. Top-level folders with no .retention
+are "unowned": reported by size, never deleted.
+
+Output lines (a host's own cleanup job can parse them):
+  retention delete <bytes> <path> (<rule>)       would delete (dry run) or deleted (--apply)
+  retention skip <path>: <reason>
+  retention bad <file>: <reason>
+  retention over-cap <bytes> <cap-bytes> <path>
+  unowned <bytes> <path>
+"""
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+SCAN_DEPTH = 4  # .retention files are looked for this many levels below a managed root
+UNITS = {'': 1, 'K': 2**10, 'M': 2**20, 'G': 2**30, 'T': 2**40}
+
+
+def roots():
+    home = Path.home()
+    return [home / '.cache', home / '.local/state', home / '.local/share']
+
+
+def parse_size(text):
+    text = text.strip().upper().removesuffix('B').removesuffix('I')
+    unit = text[-1] if text and text[-1] in UNITS else ''
+    number = text[:-1] if unit else text
+    value = float(number)
+    if value < 0:
+        raise ValueError(text)
+    return int(value * UNITS[unit])
+
+
+def parse(file):
+    """Return (rule dict, error). The rule has keep=(kind, n) and optional cap bytes."""
+    fields = {}
+    for line in file.read_text(errors='replace').splitlines():
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        key, sep, value = line.partition(':')
+        if not sep:
+            return None, f'line without "key: value": {line[:60]}'
+        fields[key.strip().lower()] = value.strip()
+    if not fields.get('owner'):
+        return None, 'no owner'
+    keep = fields.get('keep', '').split()
+    if len(keep) == 1 and keep[0] in ('live', 'forever', 'tool'):
+        rule = {'keep': (keep[0], None)}
+    elif len(keep) == 2 and keep[0] in ('days', 'last') and keep[1].isdigit():
+        n = int(keep[1])
+        if keep[0] == 'days' and n < 1:
+            return None, 'days must be 1 or more'
+        rule = {'keep': (keep[0], n)}
+    else:
+        return None, f'bad keep: {fields.get("keep", "(missing)")}'
+    if fields.get('cap'):
+        try:
+            rule['cap'] = parse_size(fields['cap'])
+        except (ValueError, IndexError):
+            return None, f'bad cap: {fields["cap"]}'
+    rule['owner'] = fields['owner']
+    return rule, None
+
+
+def find_owned(root, start=0):
+    """Yield folders under root (depth start+1..SCAN_DEPTH) that hold a .retention file. No symlinks."""
+    stack = [(root, start)]
+    while stack:
+        folder, depth = stack.pop()
+        if depth >= SCAN_DEPTH:
+            continue
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.is_dir(follow_symlinks=False):
+                child = Path(entry.path)
+                if (child / '.retention').is_file() or (child / '.retention').is_symlink():
+                    yield child
+                stack.append((child, depth + 1))
+
+
+def linked_folders(root):
+    """Yield (link, real folder) for each top-level symlink to a folder outside ~/Projects."""
+    projects = (Path.home() / 'Projects').resolve()
+    for entry in os.scandir(root):
+        if not entry.is_symlink():
+            continue
+        target = Path(entry.path).resolve()
+        if target.is_dir() and target != projects and projects not in target.parents:
+            yield Path(entry.path), target
+
+
+def active_paths():
+    """Every path (and its parents) that a process on this host uses and this user may see."""
+    paths = set()
+    for proc in Path('/proc').glob('[0-9]*'):
+        try:
+            links = [proc / 'cwd', proc / 'root', *(proc / 'fd').iterdir()]
+        except OSError:
+            links = [proc / 'cwd', proc / 'root']
+        for link in links:
+            try:
+                paths.add(os.readlink(link).removesuffix(' (deleted)'))
+            except OSError:
+                pass
+        try:
+            for line in (proc / 'maps').read_text().splitlines():
+                fields = line.split(None, 5)
+                if len(fields) == 6 and fields[5].startswith('/'):
+                    paths.add(fields[5].removesuffix(' (deleted)'))
+        except OSError:
+            pass
+    try:
+        for line in Path('/proc/net/unix').read_text().splitlines()[1:]:
+            fields = line.split(None, 7)
+            if len(fields) == 8 and fields[7].startswith('/'):
+                paths.add(fields[7])
+    except OSError:
+        pass
+    out = set()
+    for p in paths:
+        path = Path(p)
+        out.add(str(path))
+        out.update(str(parent) for parent in path.parents)
+    return out
+
+
+def tree_facts(path):
+    """Return (newest mtime, allocated bytes, crosses a mount) for a child file or folder."""
+    s = path.lstat()
+    newest, size, device = s.st_mtime, s.st_blocks * 512, s.st_dev
+    if not stat.S_ISDIR(s.st_mode):
+        return newest, size, False
+    for parent, dirs, files in os.walk(path, followlinks=False):
+        for name in dirs + files:
+            try:
+                c = (Path(parent) / name).lstat()
+            except FileNotFoundError:
+                continue
+            if c.st_dev != device:
+                return newest, size, True
+            newest = max(newest, c.st_mtime)
+            size += c.st_blocks * 512
+    return newest, size, False
+
+
+def du(path):
+    try:
+        out = subprocess.run(['du', '-sxB1', str(path)], capture_output=True, text=True).stdout
+        return int(out.split()[0])
+    except (ValueError, IndexError):
+        return 0
+
+
+def remove(path):
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+
+
+BEAD = re.compile(r'\b(?:claim|[Bb]eads?:?)\s+`?([a-z][a-z0-9]*(?:-[a-z0-9]+)+(?:\.[0-9]+)*)')
+
+
+def running_lanes():
+    """Lane names of running lane-<name>.service user units (bin/lane names its units so)."""
+    try:
+        out = subprocess.run(['systemctl', '--user', 'list-units', '--plain', '--no-legend', '--state=active',
+                              'lane-*'], capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return {line.split()[0].removeprefix('lane-').removesuffix('.service') for line in out.splitlines() if line.strip()}
+
+
+PATH_IN_TEXT = re.compile(r'~?/[A-Za-z0-9._/-]+')
+PREFIX = re.compile(r'^issue-prefix:\s*["\']?([a-z0-9][a-z0-9-]*)', re.M)
+
+
+def bead_dirs(cache=[]):
+    """{bead prefix: folder to run bd in}. Each project README under ~/.agents/orchestrate/projects names its
+    repo (or the folder to run bd from); the folder's .beads/config.yaml gives the prefix."""
+    if not cache:
+        home = Path.home()
+        dirs = {}
+        for readme in sorted((home / '.agents/orchestrate/projects').glob('*/README.md')):
+            try:
+                text = readme.read_text(errors='replace')
+            except OSError:
+                continue
+            for raw in PATH_IN_TEXT.findall(text):
+                raw = raw.rstrip('.')
+                folder = Path(str(home) + raw[1:] if raw.startswith('~') else raw)
+                try:
+                    match = PREFIX.search((folder / '.beads/config.yaml').read_text(errors='replace'))
+                except OSError:
+                    continue
+                if match:
+                    dirs.setdefault(match.group(1), folder)
+        cache.append(dirs)
+    return cache[0]
+
+
+def bead_status(bead, cache={}):
+    """'open', 'closed' or 'unresolved'. The bead's prefix picks the project folder (bead_dirs) to run bd in.
+    A bead no project knows, or that bd there cannot show, is 'unresolved'."""
+    if bead not in cache:
+        prefixes = [p for p in bead_dirs() if bead.startswith(p + '-')]
+        cache[bead] = 'unresolved'
+        if prefixes:
+            folder = bead_dirs()[max(prefixes, key=len)]
+            try:
+                out = subprocess.run(['bd', 'show', bead, '--json'], capture_output=True, text=True, timeout=30,
+                                     cwd=folder).stdout
+                data = json.loads(out)
+                data = data[0] if isinstance(data, list) else data
+                if data.get('id') == bead:
+                    cache[bead] = 'closed' if data.get('status', 'closed') == 'closed' else 'open'
+            except (OSError, subprocess.SubprocessError, ValueError, IndexError, AttributeError):
+                pass
+    return cache[bead]
+
+
+def lane_hold(child, units):
+    """Why a lane folder child must stay, or None."""
+    if child.name == 'review' or child.name.endswith('-review'):
+        return 'review folder (bin/lanes prune trims it)'
+    lane = child.name.split('.', 1)[0]
+    if units is None:
+        return 'cannot list lane units'
+    if any(u == lane or u.startswith(lane + '-') for u in units):
+        return f'lane {lane} is running'
+    brief = child.parent / f'{lane}.brief.md'
+    try:
+        beads = BEAD.findall(brief.read_text(errors='replace')) if brief.is_file() else []
+    except OSError:
+        beads = []
+    for bead in beads:
+        status = bead_status(bead)
+        if status == 'open':
+            return f'lane {lane} claims open bead {bead}'
+        if status == 'unresolved':
+            return f'lane {lane} claims bead {bead} that bd cannot resolve (kept as open)'
+    return None
+
+
+def enforce(folder, rule, apply, now):
+    kind, n = rule['keep']
+    if kind in ('live', 'forever', 'tool'):
+        return
+    children = []
+    for entry in os.scandir(folder):
+        if entry.name == '.retention':
+            continue
+        child = Path(entry.path)
+        if (child / '.retention').exists():
+            continue  # a child with its own .retention follows its own rule
+        try:
+            newest, size, crosses = tree_facts(child)
+        except OSError as error:
+            print(f'retention skip {child}: {error}')
+            continue
+        if crosses:
+            print(f'retention skip {child}: holds a mount point')
+            continue
+        children.append((newest, size, child))
+    children.sort(reverse=True)
+    if kind == 'days':
+        doomed = [c for c in children if c[0] < now - n * 86400]
+        label = f'days {n}'
+    else:
+        doomed = children[n:]
+        label = f'last {n}'
+    if not doomed:
+        return
+    active = active_paths()
+    units = running_lanes()
+    for newest, size, child in doomed:
+        if str(child) in active:
+            print(f'retention skip {child}: in use')
+            continue
+        hold = lane_hold(child, units)
+        if hold:
+            print(f'retention skip {child}: {hold}')
+            continue
+        if apply:
+            # Recheck right before deleting: a new write keeps the child.
+            if tree_facts(child)[0] != newest:
+                print(f'retention skip {child}: changed during the run')
+                continue
+            try:
+                remove(child)
+            except OSError as error:
+                print(f'retention skip {child}: {error}')
+                continue
+        print(f'retention delete {size} {child} ({label})')
+
+
+def main(argv):
+    if argv not in ([], ['--apply']):
+        print(__doc__.split('\n\n')[1], file=sys.stderr)
+        return 2
+    apply = argv == ['--apply']
+    now = time.time()
+    unowned = []
+    seen = set()
+    for root in roots():
+        if not root.is_dir() or root.is_symlink():
+            continue
+        owned = list(find_owned(root))
+        links = dict(linked_folders(root))
+        for target in links.values():
+            if target in seen:
+                continue  # two links to one folder: enforce its rules once
+            seen.add(target)
+            if (target / '.retention').is_file() or (target / '.retention').is_symlink():
+                owned.append(target)
+            owned.extend(find_owned(target, 1))
+        owned.sort()
+        for folder in owned:
+            file = folder / '.retention'
+            if file.is_symlink() or not file.is_file():
+                print(f'retention bad {file}: not a regular file')
+                continue
+            try:
+                rule, error = parse(file)
+            except OSError as error_:
+                rule, error = None, str(error_)
+            if error:
+                print(f'retention bad {file}: {error}')
+                continue
+            enforce(folder, rule, apply, now)
+            if 'cap' in rule:
+                size = du(folder)
+                if size > rule['cap']:
+                    print(f'retention over-cap {size} {rule["cap"]} {folder}')
+        owned_set = {str(f) for f in owned}
+        for entry in os.scandir(root):
+            if entry.is_dir(follow_symlinks=False) and entry.path not in owned_set:
+                unowned.append((du(entry.path), entry.path))
+            elif Path(entry.path) in links and str(links[Path(entry.path)]) not in owned_set:
+                unowned.append((du(links[Path(entry.path)]), entry.path))
+    for size, path in sorted(unowned, reverse=True):
+        print(f'unowned {size} {path}')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
