@@ -25,8 +25,6 @@ description: >
 >
 > [Lauren Tan (@poteto)](https://x.com/poteto/status/2126754224843473374)
 
-Adapted from [DannyMac180/skills](https://github.com/DannyMac180/skills) (MIT License, Copyright (c) 2026 Dan McAteer; see LICENSE).
-
 ## Read this first. Believe it.
 
 You are not a human developer. Stop working like one.
