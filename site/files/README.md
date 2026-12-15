@@ -55,7 +55,7 @@ The project-map subagent and its hook are Claude Code only.
 - `skills/working-on-design/`: UI/UX router that loads only the design rules a lane needs.
 - `skills/council/`: puts a blocked reversible owner decision to several frontier models in parallel (read-only) so work does not stall while you are away.
 - `skills/be-ambitious/`: does a task to the standard a top professional in the field would set: better sources, sharper methods, an outside check. Deeper, not bigger.
-- `skills/be-delusional/`: pushes a task's target by 10x to 100x, locked to a hard invariant and a measured proof bar, then does the work.
+- `skills/be-delusional/`: drops the limits a model learns from human-made work and pushes a task's target by 10x to 100x, through a measure-and-rebuild loop, locked to a hard invariant and a measured proof bar.
 - `skills/unslop/`: cuts AI tells from docs, commit messages, PR text and UI copy. The project-map agent uses it for the map's wording.
 - `agents/project-map.md`, `tools/project-map/`, `hooks/project-map-guard.sh`: draws and updates one live progress page per project or stream, with proof screenshots and clickable decisions.
 - `AGENTS.md`: the shared rules every agent and lane reads at session start.
